@@ -507,35 +507,11 @@ class Settings implements SettingsInterface
 
     /**
      * Sets the custom message to include on Square Invoices.
-     *
-     * @param string $message Message text
-     * @return void
-     * @since 2.5.0
-     */
-    public function setInvoiceMessage(string $message): void
-    {
-        $this->config['square_invoice_message'] = $message;
-    }
-
-    /**
-     * Gets whether to attach PDF invoice to Square Invoices.
-     *
-     * @return bool True if PDF attachment is enabled
-     * @since 2.5.0
-     */
-    public function isSendInvoicePdf(): bool
-    {
-        return (bool)($this->config['square_send_invoice_pdf'] ?? 0);
-    }
 
     /**
      * Sets whether to attach PDF invoice to Square Invoices.
      *
      * @param bool $enabled True to enable PDF attachment
-     * @return void
-     * @since 2.5.0
-     */
-    public function setSendInvoicePdf(bool $enabled): void
     {
         $this->config['square_send_invoice_pdf'] = $enabled ? 1 : 0;
     }
