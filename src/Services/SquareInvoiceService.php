@@ -111,10 +111,13 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
         }
 
         // Build invoice title from template
+        $companyName = isset($GLOBALS['db_connections']) && function_exists('user_company')
+            ? (string) ($GLOBALS['db_connections'][user_company()]['name'] ?? '')
+            : '';
         $titleTemplate = $this->settings->getInvoiceTitleTemplate();
         $invoiceTitle = str_replace(
-            ['{customer_name}', '{debtor_name}', '{invoice_number}', '{invoice_number_short}', '{invoice_date}'],
-            [$debtorName, $debtorName, $faInvoiceNo, $squareInvoiceShortId ?? $faInvoiceNo, $dueDate],
+            ['{company_name}', '{customer_name}', '{debtor_name}', '{invoice_number}', '{invoice_number_short}', '{invoice_date}', '{fa_invoice_no}'],
+            [$companyName, $debtorName, $debtorName, $faInvoiceNo, $squareInvoiceShortId ?? $faInvoiceNo, $dueDate, $faInvoiceNo],
             $titleTemplate
         );
         $invoice->setTitle($invoiceTitle);
@@ -130,8 +133,8 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
         // Build note message with service date and custom message
         $messageTemplate = $this->settings->getInvoiceMessage();
         $message = str_replace(
-            ['{customer_name}', '{debtor_name}', '{invoice_number}', '{invoice_number_short}', '{invoice_date}', '{due_date}'],
-            [$debtorName, $debtorName, $faInvoiceNo, $squareInvoiceShortId ?? $faInvoiceNo, $dueDate, $dueDate],
+            ['{company_name}', '{customer_name}', '{debtor_name}', '{invoice_number}', '{invoice_number_short}', '{invoice_date}', '{fa_invoice_no}', '{due_date}'],
+            [$companyName, $debtorName, $debtorName, $faInvoiceNo, $squareInvoiceShortId ?? $faInvoiceNo, $dueDate, $faInvoiceNo, $dueDate],
             $messageTemplate
         );
 
@@ -148,7 +151,7 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
             }
         }
 
-        $paymentRequest->setDescription($description);
+        $invoice->setDescription($description);
 
         $invoice->setPaymentRequests([$paymentRequest]);
 

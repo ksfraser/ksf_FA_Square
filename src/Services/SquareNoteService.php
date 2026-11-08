@@ -38,6 +38,10 @@ class SquareNoteService
     ): array {
         // Build note links
         $noteLinks = $this->buildNoteLinks($faInvoiceNo, $data);
+        $this->log('info', 'buildNoteLinks returned', [
+            'noteLinks_count' => count($noteLinks),
+            'noteLinks' => $noteLinks,
+        ]);
 
         // Build note data
         $noteData = [
@@ -48,19 +52,24 @@ class SquareNoteService
         ];
         $noteOpts = ['links' => $noteLinks];
 
+        $this->log('info', 'About to invoke CREATE_NOTE hook', [
+            'noteLinks' => $noteLinks,
+            'noteData_note' => substr($noteData['note'] ?? '', 0, 80),
+        ]);
         $noteResult = hook_invoke('ksf_FA_Notes', 'CREATE_NOTE', $noteData, $noteOpts);
         
         // Debug log the result
-        $this->log('info', 'CREATE_NOTE hook result', [
+        $this->log('info', 'CREATE_NOTE hook returned', [
             'result' => $noteResult,
+            'resultType' => gettype($noteResult),
             'noteData_error' => $noteData['error'] ?? 'none',
             'noteData_note_id' => $noteData['note_id'] ?? 'none',
             'noteData_links_added' => $noteData['links_added'] ?? 'none',
         ]);
         
-        if ($noteResult === false) {
-            $this->log('error', 'CREATE_NOTE failed for Square Invoice #' . $faInvoiceNo . ': ' . ($noteData['error'] ?? 'unknown') . ', customer_id=' . ($data['customer_id'] ?? 'NOT_SET'));
-            return ['ok' => false, 'error' => $noteData['error'] ?? 'unknown'];
+        if ($noteResult !== true && $noteResult !== null) {
+            $this->log('error', 'CREATE_NOTE failed for Square Invoice #' . $faInvoiceNo . ': hook returned ' . gettype($noteResult) . ', customer_id=' . ($data['customer_id'] ?? 'NOT_SET'));
+            return ['ok' => false, 'error' => $noteData['error'] ?? 'hook_returned_' . gettype($noteResult)];
         }
 
         $noteId = $noteData['note_id'] ?? 0;
@@ -108,6 +117,8 @@ class SquareNoteService
         if (!empty($data['branch_code'])) {
             $this->log('info', 'Looking up branch contacts', ['branch_code' => $data['branch_code'], 'customer_id' => (string)$data['customer_id']]);
             // Branch contacts are type "cust_branch" with action "invoice"
+            // get_crm_persons already filters by branch and action; all returned
+            // rows are valid branch invoice contacts.
             $branchContacts = $this->getBranchInvoiceContacts($data['branch_code'], (string)$data['customer_id']);
             $this->log('info', 'Found branch contacts', ['branchContacts' => $branchContacts]);
             foreach ($branchContacts as $contactId) {
@@ -123,7 +134,7 @@ class SquareNoteService
      *
      * @param string $branchCode Branch code
      * @param string $customerId Customer ID (debtor_no)
-     * @return array Contact IDs
+     * @return array Contact relation IDs (crm_contacts.id as contact_id)
      */
     private function getBranchInvoiceContacts(string $branchCode, string $customerId): array
     {
@@ -146,12 +157,11 @@ class SquareNoteService
             while ($row = db_fetch_assoc($result)) {
                 $this->log('info', 'CRM person row', ['ref' => $row['ref'] ?? 'none', 'person_id' => $row['id'] ?? 'none', 'contact_id' => $row['contact_id'] ?? 'none']);
                 // Send the CONTACT RELATION id (crm_contacts.id as contact_id),
-                // NOT the person id. The Notes detail page renders via
-                // RelatedRecordsRenderer which calls ContactResolver::findContactById()
-                // — that looks up the relation row by crm_contacts.id and returns
-                // both the person's name (for the label) and the relation id
-                // (for the clickable URL crm/crm_contacts.php?contact_id=...).
-                // This is FA's contact id, NOT a Square contact id.
+                // NOT the person id. Note links store crm_contacts.id, and both
+                // NotesLinkRepository::resolve() and RelatedRecordsRenderer call
+                // ContactResolver::findContactById() which looks up crm_contacts by id.
+                // findContactById() returns a Contact carrying both ids:
+                // getId() = person id (for the label), getContactId() = relation id (for the URL).
                 $contacts[] = (int)$row['contact_id'];
             }
         }
