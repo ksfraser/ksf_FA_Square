@@ -1,0 +1,16 @@
+# KSF FrontAccounting - Square Import Staging Module
+# .htaccess - Route all requests through index.php router
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Exclude existing files and directories from rewriting
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+
+    # Route all requests to index.php
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Disable directory listing
+Options -Indexes

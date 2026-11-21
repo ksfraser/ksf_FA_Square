@@ -19,6 +19,7 @@ include_once $path_to_root . "/taxes/db/item_tax_types_db.inc";
 include_once __DIR__ . "/../vendor/autoload.php";
 
 use ksfraser\FrontAccounting\Square\Config\Settings;
+use ksfraser\FrontAccounting\Square\DTO\ImportRequest;
 use ksfraser\FrontAccounting\Square\Infrastructure\SquareClientFactory;
 use ksfraser\FrontAccounting\Square\Services\ImportService;
 use ksfraser\FrontAccounting\Common\Utils\FADateConverter;
@@ -104,12 +105,6 @@ try {
     $statusCounts = [];
 }
 
-/**
- * Extract Square-specific metadata from raw_json.
- *
- * @param array $trans ISU staging transaction array
- * @return array Square metadata (location, environment, etc.)
- */
 function getSquareMetadata(array $trans): array
 {
     $rawJson = json_decode($trans['raw_json'] ?? '{}', true);
@@ -128,7 +123,7 @@ if (isset($_POST['oimport'])) {
     $action = 'save_edit';
 }
 $importMode = $_POST['import_mode'] ?? 'direct';
-$editId = (int)($_GET['edit'] ?? 0);
+$editId = (int)($_POST['edit_id'] ?? 0);
 $deleteId = (int)($_GET['delete'] ?? 0);
 
 if ($deleteId > 0) {
@@ -166,22 +161,23 @@ if ($action === 'save_edit') {
 }
 
 if ($action === 'o_import') {
-    $destCust = (int)($_POST['destCust'] ?? 0);
-    $fromDate = $dateConverter->toISO($_POST['from_date'] ?? '');
-    $toDate = $dateConverter->toISO($_POST['to_date'] ?? '');
-    $trialRun = (bool)($_POST['trial_run'] ?? 0);
-    $adjustmentItem = $_POST['adjustment'] ?? '';
-    $tipsItem = $_POST['tips'] ?? '';
-    $locationFilter = $_POST['location_id'] ?? '';
+    if (empty($_POST['destCust'])) {
+        $_POST['destCust'] = $settings->getDestinationCustomer() ?? 0;
+    }
+    $request = ImportRequest::fromPost();
+    $validation = $request->validate();
+    if (!$validation['valid']) {
+        $error = $validation['error'];
+    } else {
+        $customer = $validation['customer'];
+        $fromDate = $request->getFromDate();
+        $toDate = $request->getToDate();
+        $trialRun = $request->isTrialRun();
+        $adjustmentItem = $request->getAdjustmentItem();
+        $tipsItem = $request->getTipsItem();
+        $locationFilter = $request->getLocationFilter();
 
-    try {
-        $validation = $importService->validateImportParams($destCust, $fromDate, $toDate);
-
-        if (!$validation['valid']) {
-            $error = $validation['error'];
-        } else {
-            $customer = $validation['customer'];
-
+        try {
             if ($importMode === 'stage') {
                 $fromDateTime = new DateTimeImmutable($fromDate);
                 $toDateTime = new DateTimeImmutable($toDate);
@@ -189,8 +185,6 @@ if ($action === 'o_import') {
                 if (empty($locations)) {
                     $error = _("No Square locations found. Check Square API configuration.");
                 } else {
-                    // Flush output progressively so the UI does not go blank
-                    // during a long stage-only import (mirrors export.php).
                     set_time_limit(0);
                     ob_implicit_flush(1);
                     while (ob_get_level() > 0) {
@@ -211,12 +205,31 @@ if ($action === 'o_import') {
                     $msg = _("Staging complete. Staged: ") . $results['staged']
                         . _(", Skipped: ") . $results['skipped']
                         . _(", Payments found: ") . $results['payments_found'];
+
+                    if (!empty($results['staged_ids'])) {
+                        $msg .= ' ' . _("Inserted: ") . count($results['staged_ids']);
+                        $msg .= ' (' . implode(', ', array_map(function ($s) {
+                            return $s['payment_id'] . ' (ISU #' . $s['staging_id'] . ')';
+                        }, $results['staged_ids'])) . ')';
+                    }
+                    if (!empty($results['skipped_details'])) {
+                        $msg .= ' ' . _("Already staged / skipped: ") . count($results['skipped_details']);
+                        $msg .= ' (' . implode(', ', array_map(function ($s) {
+                            return $s['payment_id'] . ' [' . $s['message'] . ']';
+                        }, $results['skipped_details'])) . ')';
+                    }
+                    if (!empty($results['error_details'])) {
+                        $msg .= ' ' . _("Errors: ") . count($results['error_details']);
+                        $msg .= ' (' . implode(', ', array_map(function ($e) {
+                            return ($e['payment_id'] ?? $e['location_name'] ?? 'location') . ' [' . $e['message'] . ']';
+                        }, $results['error_details'])) . ')';
+                    }
                     $msg .= ' <a href="' . $path_to_root . '/modules/ksf_FA_Square/pages/review_match.php">' . _("Review &amp; Match Staged Transactions") . '</a>';
                 }
 
                 $statusCounts = $gateway->getStatusCounts('square');
             } else {
-                $results = $importService->performImport(
+                $results = $importService->processStagedTransactions(
                     $customer,
                     $fromDate,
                     $toDate,
@@ -250,49 +263,8 @@ if ($action === 'o_import') {
                     $error = $results['error'];
                 }
             }
-        }
-    } catch (ApiException $e) {
-        $error = _("API Error: ") . $e->getMessage();
-    } catch (Exception $e) {
-        $error = _("Error: ") . $e->getMessage();
-    }
-} elseif ($action === 'process_staged') {
-    $processIds = $_POST['process_ids'] ?? [];
-    $destCust = (int)($_POST['destCust'] ?? 0);
-    $branchCode = (int)($_POST['branch_code'] ?? 0);
-    $adjustmentItem = $_POST['adjustment'] ?? '';
-    $tipsItem = $_POST['tips'] ?? '';
-    $processedCount = 0;
-    $failedCount = 0;
-
-    if (empty($processIds)) {
-        $error = _("No transactions selected for processing.");
-    } else {
-        try {
-            foreach ($processIds as $stagingId) {
-                try {
-                    $result = $importService->processStagedTransaction(
-                        (int)$stagingId,
-                        $destCust,
-                        $branchCode,
-                        $adjustmentItem,
-                        $tipsItem
-                    );
-
-                    if ($result['success']) {
-                        display_notification($result['message']);
-                        $processedCount++;
-                    } else {
-                        display_warning($result['message']);
-                    }
-                } catch (Exception $e) {
-                    display_error(_("Error processing transaction ") . $stagingId . ": " . $e->getMessage());
-                    $failedCount++;
-                }
-            }
-
-            $statusCounts = $gateway->getStatusCounts('square');
-            $msg = _("Processing complete. Processed: ") . $processedCount . _(", Failed: ") . $failedCount;
+        } catch (ApiException $e) {
+            $error = _("API Error: ") . $e->getMessage();
         } catch (Exception $e) {
             $error = _("Error: ") . $e->getMessage();
         }
@@ -464,15 +436,13 @@ if (!empty($stagedTransactions)) {
     table_section_title(_("Process Selected Staged Transactions"));
     start_table(TABLESTYLE2, "width=40%");
 
-    customer_list_row(_("Destination Customer:"), 'destCust', $settings->getDestinationCustomer() ?? 0, false);
-
     $branches = [];
     $destCust = (int)($_POST['destCust'] ?? $settings->getDestinationCustomer() ?? 0);
     if ($destCust > 0) {
         $branchDao = new \ksfraser\FrontAccounting\Square\DAO\CustBranchDAO($tablePrefix);
         $customerBranches = $branchDao->getByDebtorNo($destCust);
         foreach ($customerBranches as $br) {
-            $branches[$br['branch_code']] = $br['br_name'];
+            $branches[$br['branch_code']] = $br['branch_name'];
         }
     }
 

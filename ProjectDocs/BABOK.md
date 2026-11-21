@@ -202,6 +202,129 @@ Performance gaps will be identified through:
 | No real-time webhook synchronization | Sync delays, data drift | Current polling approach | Phase 1: Webhook subscription implementation |
 | Refund processing not implemented | Incomplete payment lifecycle | Manual refund processing | Phase 1: Refund API implementation |
 | Custom invoice creation vs FA sales orders | Limited FA integration potential | Current custom implementation | Phase 2: Replace with FA sales service |
+| **Customer/Order/Invoice staging not implemented** | **Unpaid Square orders/invoices not importable** | **Poll payments only** | **New: UC-SQ-010/011/012 Customer/Order/Invoice staging** |
+| **Catalog price variance in Square** | **Stale prices accumulate (4-5-6 variants)** | **Manual cleanup** | **New: UC-SQ-014 Pricebook admin + cleanup** |
+| **Coupon/discount not staged** | **Discounts lost on import** | **No discount staging** | **New: UC-SQ-015 Coupon/Discount staging** |
+
+---
+
+## Knowledge Area 6.5: New Import Path Requirements (2026-11-16)
+
+### BR-SQ-008: Customer Staging & Matching
+
+**Statement**: The system SHALL stage Square Customers into ISP's unified staging table and
+match them to FA debtors, with a review UI for unmatched customers (debtor DDL default
+`--unmatched--`, Match + Create buttons; already-matched shows only Unmatch).
+
+**Rationale**: Square customers that exist only in Square (website orders, new signups) must
+be linked to FA debtors before orders/invoices can be processed. Stored mappings prevent
+re-matching repeat customers.
+
+**Acceptance Criteria**:
+- Customers retrieved via `CustomersApi::listCustomers()` and staged via ISU `stageCustomer`
+- Match on email/phone/name via `CustomerService::matchCustomer()`
+- UI debtor DDL defaults `--unmatched--` for new customers, to matched debtor for matches
+- Unmatch button only when already matched
+- Mapping stored in `0_square_customer_mappings` + ISU `fa_debtor_no`
+- Each match decision logged via `ksf_log('square', ...)`
+
+**Related FRs**: FR-SQ-021-001 through FR-SQ-021-007
+
+---
+
+### BR-SQ-009: Order Staging & Matching
+
+**Statement**: The system SHALL stage Square Orders (with or without payments) into ISP
+staging tables and match them to FA Sales Orders, with a review UI for unmatched orders.
+
+**Rationale**: Square website orders may be unpaid (no Payment object) and must still be
+importable as FA Sales Order candidates. Orders originally sent from FA match 100%.
+
+**Acceptance Criteria**:
+- Orders retrieved via `OrdersApi::searchOrders()` (date range, location filter)
+- Orders + line items staged via ISU `stageEntity` hook
+- Match on customer/branch/line items/date/amount
+- 100% auto-match for FA-originated orders
+- Create button for Square-only orders
+- Each match decision logged via `ksf_log('square', ...)`
+
+**Related FRs**: FR-SQ-022-001 through FR-SQ-022-008
+
+---
+
+### BR-SQ-010: Invoice Staging & Matching
+
+**Statement**: The system SHALL stage Square Invoices (including unpaid/draft awaiting payment)
+into ISP staging tables and match them to FA Sales Invoices.
+
+**Rationale**: Invoices emailed from Square await payment (no Payment object yet). They must
+be importable as FA Sales Invoice candidates and later matched to arriving Square Payments.
+
+**Acceptance Criteria**:
+- Invoices retrieved via `InvoicesApi::listInvoices()`/`SearchInvoices()`
+- Invoices staged via ISU `stageEntity` hook
+- Match on customer/branch/line items/date/amount
+- 100% auto-match for FA-originated invoices
+- Create button for Square-only invoices
+- Each match decision logged via `ksf_log('square', ...)`
+
+**Related FRs**: FR-SQ-023-001 through FR-SQ-023-007
+
+---
+
+### BR-SQ-011: Catalog/Product Staging
+
+**Statement**: The system SHALL stage Square Catalog products not in FA `stock_master` for
+one-at-a-time creation with category assignment, and configure a default Square pricebook.
+
+**Rationale**: Products sold in Square but not in FA must be creatable individually with
+correct category. Pricebook selection prevents stale price variants in Square.
+
+**Acceptance Criteria**:
+- Products retrieved via `CatalogApi::listCatalog()`/`SearchCatalogObjects()`
+- Non-FA products staged via ISU `stageEntity` hook
+- UI creates product one at a time with category DDL
+- Admin configures default pricebook + pricebook checkbox set
+- Square prices compared against selected pricebooks; mismatches flagged/deletable
+- Each product decision logged via `ksf_log('square', ...)`
+
+**Related FRs**: FR-SQ-024-001 through FR-SQ-024-007
+
+---
+
+### BR-SQ-012: Coupon/Discount Staging
+
+**Statement**: The system SHALL stage Square Catalog Discounts into ISP staging tables
+pending a dedicated FA coupon/discount module (TBD).
+
+**Rationale**: Discount data must not be lost on import; staged until the FA coupon module
+is built.
+
+**Acceptance Criteria**:
+- Discounts retrieved via `CatalogApi::searchCatalogObjects(type=DISCOUNT)`
+- Staged via ISU `stageEntity` hook with typed columns + raw_json
+- UI reviews staged discounts; Create button when FA discount module ready
+- Each discount decision logged via `ksf_log('square', ...)`
+
+**Related FRs**: FR-SQ-025-001 through FR-SQ-025-005
+
+---
+
+### BR-SQ-013: Pricebook Admin & Price Cleanup
+
+**Statement**: The system SHALL provide an admin checkbox set of pricebooks to push to Square
+and clean up Square prices that do not match selected pricebooks.
+
+**Rationale**: Square accumulates stale price variants (4-5-6 prices). Selecting which
+pricebooks to push and deleting non-matching prices keeps Square clean.
+
+**Acceptance Criteria**:
+- Admin checkbox set of pricebooks in config UI
+- Products pushed to Square at selected pricebook price
+- Non-matching Square prices flagged and optionally deleted
+- Each pricebook decision logged via `ksf_log('square', ...)`
+
+**Related FRs**: FR-SQ-026-001 through FR-SQ-026-005
 
 ---
 
@@ -643,3 +766,4 @@ Shared Package (ksfraser/staging-dto)
 | 0.5 | 2026-05-23 | KSFraser | Updated with comprehensive Square API coverage analysis and FA integration opportunities |
 | 0.6 | 2026-08-20 | KSFraser | Added BABOK alignment for ISU config absorption and staging ownership refactor |
 | 0.7 | 2026-08-23 | KSFraser | Added BABOK alignment for ISU repository adapters (FR-SQUARE-ISU-001 through 005) |
+| 0.8 | 2026-11-16 | KSFraser | Added BR-SQ-008 through BR-SQ-013 for Customer/Order/Invoice/Catalog/Coupon staging, pricebook admin, and price cleanup |

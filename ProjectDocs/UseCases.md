@@ -285,6 +285,179 @@ FR-SQ-011
 
 ---
 
+## UC-SQ-010: Stage & Match Square Customers to FA Debtors
+
+| Element | Value |
+|---------|-------|
+| **ID** | UC-SQ-010 |
+| **Name** | Stage & Match Square Customers |
+| **Trigger** | Admin clicks "Import Square Customers" or sync runs |
+| **Primary Actor** | FA Administrator |
+| **Preconditions** | Square API credentials configured; Square customers exist |
+| **Postconditions** | Customers staged in `staging_customers`; matched to FA debtors; mapping stored |
+
+### Basic Flow
+1. Admin navigates to Customer Match page
+2. System calls `CustomersApi::listCustomers()` (paginated, date-filtered)
+3. For each customer: System stages into ISP `staging_customers` via ISU `stageCustomer` hook
+4. System matches Square customer to FA debtor by email/phone/name (`CustomerService::matchCustomer()`)
+5. **Match found**: UI debtor DDL defaults to matched debtor
+6. **No match**: UI shows DDL default `--unmatched--` with "Match" and "Create" buttons
+7. **Already matched**: UI shows only "Unmatch" button
+8. Admin clicks "Match": mapping stored in `0_square_customer_mappings` + ISU `fa_debtor_no`
+9. Admin clicks "Create": new FA debtor created; mapping stored
+10. System logs each match decision via ksf_FA_Log
+
+### Alternative Flows
+- **5a. Multiple matches**: Use highest-scoring candidate; flag for review
+- **6a. FA debtor exists but no Square customer**: Create Square customer from debtor data
+- **8a. Match without email**: Match on phone/name; lower confidence score
+
+### Related Requirements
+FR-SQ-021
+
+---
+
+## UC-SQ-011: Stage & Match Square Orders to FA Sales Orders
+
+| Element | Value |
+|---------|-------|
+| **ID** | UC-SQ-011 |
+| **Name** | Stage & Match Square Orders |
+| **Trigger** | Admin clicks "Import Square Orders" |
+| **Primary Actor** | FA Administrator |
+| **Preconditions** | Square API credentials configured; Square orders exist |
+| **Postconditions** | Orders staged in `staging_orders` + line items; matched to FA Sales Orders or created |
+
+### Basic Flow
+1. Admin navigates to Order Match page
+2. System calls `OrdersApi::searchOrders()` (date range, location filter)
+3. For each order: System stages into ISP `staging_orders` via ISU `stageEntity` hook
+4. Order line items staged into ISP `staging_line_items`
+5. System matches staged order to existing FA Sales Order (customer/branch/line items/date/amount)
+6. **Match found (100% for FA-originated orders)**: UI debtor/branch DDL defaults to match
+7. **No match**: UI shows DDL default `--unmatched--` with "Match" and "Create" buttons
+8. Admin clicks "Match": order linked to FA Sales Order
+9. Admin clicks "Create": new FA Sales Order created from staged order
+10. System logs each match decision via ksf_FA_Log
+
+### Alternative Flows
+- **5a. Order originally sent from FA**: 100% auto-match on customer/branch/line items/date/amount
+- **7a. Order only in Square**: Create button creates FA Sales Order
+- **8a. Customer not found**: Use configured destination customer
+
+### Related Requirements
+FR-SQ-022
+
+---
+
+## UC-SQ-012: Stage & Match Square Invoices to FA Sales Invoices
+
+| Element | Value |
+|---------|-------|
+| **ID** | UC-SQ-012 |
+| **Name** | Stage & Match Square Invoices |
+| **Trigger** | Admin clicks "Import Square Invoices" |
+| **Primary Actor** | FA Administrator |
+| **Preconditions** | Square API credentials configured; Square invoices exist |
+| **Postconditions** | Invoices staged in `staging_invoices`; matched to FA Sales Invoices or created |
+
+### Basic Flow
+1. Admin navigates to Invoice Match page
+2. System calls `InvoicesApi::listInvoices()`/`SearchInvoices()` (including draft/unpaid)
+3. For each invoice: System stages into ISP `staging_invoices` via ISU `stageEntity` hook
+4. System matches staged invoice to existing FA Sales Invoice (customer/branch/line items/date/amount)
+5. **Match found (100% for FA-originated invoices)**: UI debtor/branch DDL defaults to match
+6. **No match**: UI shows DDL default `--unmatched--` with "Match" and "Create" buttons
+7. Admin clicks "Match": invoice linked to FA Sales Invoice
+8. Admin clicks "Create": new FA Sales Invoice created from staged invoice
+9. System logs each match decision via ksf_FA_Log
+
+### Alternative Flows
+- **5a. Invoice originally sent from FA**: 100% auto-match on customer/branch/line items/date/amount
+- **6a. Invoice only in Square**: Create button creates FA Sales Invoice
+- **7a. Invoice awaiting payment**: Staged as unpaid; matched later when Square Payment arrives
+
+### Related Requirements
+FR-SQ-023
+
+---
+
+## UC-SQ-013: Stage & Match Square Products to FA Stock
+
+| Element | Value |
+|---------|-------|
+| **ID** | UC-SQ-013 |
+| **Name** | Stage & Match Square Products |
+| **Trigger** | Admin clicks "Import Square Products" |
+| **Primary Actor** | FA Administrator |
+| **Preconditions** | Square API credentials configured; Square catalog exists |
+| **Postconditions** | Products staged in `staging_products`; created in `stock_master` with category |
+
+### Basic Flow
+1. Admin navigates to Product Match page
+2. System calls `CatalogApi::listCatalog()`/`SearchCatalogObjects()`
+3. For each catalog object: System detects if SKU/catalog_object_id exists in FA `stock_master`
+4. New products staged into ISP `staging_products` via ISU `stageEntity` hook
+5. UI displays each product one at a time with category assignment DDL
+6. Admin clicks "Create": new `stock_master` item created; Square↔FA mapping stored
+7. System logs each product decision via ksf_FA_Log
+
+### Related Requirements
+FR-SQ-024
+
+---
+
+## UC-SQ-014: Pricebook Admin & Price Cleanup
+
+| Element | Value |
+|---------|-------|
+| **ID** | UC-SQ-014 |
+| **Name** | Configure Pricebook & Clean Square Prices |
+| **Trigger** | Admin configures pricebook settings |
+| **Primary Actor** | FA Administrator |
+| **Preconditions** | Square API credentials configured; products exported to Square |
+| **Postconditions** | Default pricebook selected; pricebooks selected for push; stale Square prices flagged/deleted |
+
+### Basic Flow
+1. Admin navigates to Config page, Pricebook section
+2. System displays checkbox set of available pricebooks
+3. Admin selects pricebooks to push to Square and sets default pricebook
+4. System saves selection to Square Settings
+5. On next product export: products sent at selected pricebook price
+6. System flags Square prices not matching selected pricebooks
+7. Admin opts to delete non-matching Square prices
+8. System logs pricebook push/cleanup decisions via ksf_FA_Log
+
+### Related Requirements
+FR-SQ-024-005, FR-SQ-026
+
+---
+
+## UC-SQ-015: Stage & Match Square Coupons/Discounts
+
+| Element | Value |
+|---------|-------|
+| **ID** | UC-SQ-015 |
+| **Name** | Stage Square Coupons/Discounts |
+| **Trigger** | Admin clicks "Import Square Coupons/Discounts" |
+| **Primary Actor** | FA Administrator |
+| **Preconditions** | Square API credentials configured; Square catalog discounts exist |
+| **Postconditions** | Discounts staged in `staging_coupons`/`staging_discounts` |
+
+### Basic Flow
+1. Admin navigates to Discount Match page
+2. System calls `CatalogApi::searchCatalogObjects(type=DISCOUNT)`
+3. For each discount: System stages into ISP `staging_coupons`/`staging_discounts` via ISU `stageEntity`
+4. Discount percentage/fixed amount/name preserved in typed columns + raw_json
+5. UI displays staged discounts; Create button available when FA discount module ready
+6. System logs each discount staging decision via ksf_FA_Log
+
+### Related Requirements
+FR-SQ-025
+
+---
+
 ## Version History
 
 | Version | Date | Author | Changes |

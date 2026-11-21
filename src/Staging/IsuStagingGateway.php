@@ -109,6 +109,48 @@ class IsuStagingGateway
     }
 
     /**
+     * Invoke ISU STAGE_ENTITY capability with a DTO by reference.
+     *
+     * ISU (or another staging module) replaces $data with a response array
+     * containing ['success' => bool, 'stagingId' => int, 'error' => string].
+     *
+     * @param mixed $data DTO or data array passed by reference
+     * @param array|null $opts
+     * @return void
+     */
+    /**
+     * @BABOK Related: NFR-ISU-007
+     * @BABOK Related: FR-ISU-009-002 STAGE_ENTITY DTO responder
+     */
+    public function invokeStageEntity(&$data, $opts = null): void
+    {
+        if (!function_exists('hook_invoke_first')) {
+            return;
+        }
+        hook_invoke_first(self::CAP_STAGE_ENTITY, $data, $opts);
+    }
+
+    /**
+     * Stage a customer via ISU staging:stageCustomer capability request.
+     *
+     * @param array $data Customer DTO data (passed by reference, replaced with response)
+     * @param array|null $opts Hook options
+     * @return void
+     */
+    /**
+     * @BABOK Related: NFR-ISU-007
+     * @BABOK Related: FR-ISU-026-005 stageCustomer via ISU
+     */
+    public function stageCustomerViaIsu(&$data, $opts = null): void
+    {
+        if (!function_exists('hook_invoke_first')) {
+            return;
+        }
+        $data['request'] = 'staging:stageCustomer';
+        hook_invoke_first('respondToCapabilityRequest', $data, $opts);
+    }
+
+    /**
      * Check if a transaction is already staged by source payment ID.
      *
      * @param string $sourcePaymentId The Square payment ID

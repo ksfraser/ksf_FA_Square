@@ -261,6 +261,9 @@ class ImportService
      */
     /**
      * @BABOK Related: NFR-ISU-007
+     * @BABOK Related: FR-SQ-021-002 Stage customers into ISP staging_customers via ISU stageCustomer (planned)
+     * @BABOK Related: FR-SQ-022-002 Stage orders into ISP staging_orders via ISU stageEntity (planned)
+     * @BABOK Related: FR-SQ-023-002 Stage invoices into ISP staging_invoices via ISU stageEntity (planned)
      */
     public function stageFromApi(
         DateTimeInterface $fromDate,
@@ -283,13 +286,19 @@ class ImportService
             'errors' => [],
             'payments_found' => 0,
             'locations_skipped' => 0,
+            'staged_ids' => [],
+            'skipped_details' => [],
+            'error_details' => [],
         ];
 
         $env = $this->settings->getEnvironment();
 
         if (empty($locations)) {
             $this->logMessage('ERROR', 'No Square locations configured for import');
-            $results['errors'][] = _("No Square locations found. Check API connection and location configuration.");
+            $results['error_details'][] = [
+                'reason' => 'no_locations',
+                'message' => _("No Square locations found. Check API connection and location configuration."),
+            ];
             return $results;
         }
 
@@ -312,7 +321,12 @@ class ImportService
             ]);
 
             if ($paymentCount === 0) {
-                $results['errors'][] = _("Location '") . $locName . _("': No payments found for selected date range.");
+                $results['error_details'][] = [
+                    'location_id' => $locId,
+                    'location_name' => $locName,
+                    'reason' => 'no_payments',
+                    'message' => _("Location '") . $locName . _("': No payments found for selected date range."),
+                ];
             }
 
             foreach ($payments as $payment) {
@@ -323,8 +337,12 @@ class ImportService
                         'payment_id' => $paymentId,
                         'reason' => 'already_staged',
                     ]);
-                    $results['errors'][] = _("Skipping (already staged): ") . $paymentId;
                     $results['skipped']++;
+                    $results['skipped_details'][] = [
+                        'payment_id' => $paymentId,
+                        'reason' => 'already_staged',
+                        'message' => _("Already staged"),
+                    ];
                     continue;
                 }
 
@@ -335,8 +353,13 @@ class ImportService
                         'reason' => 'refunded',
                         'refunded_amount' => $refunded->getAmount() / 100,
                     ]);
-                    $results['errors'][] = _("Skipping refund: ") . $paymentId;
                     $results['skipped']++;
+                    $results['skipped_details'][] = [
+                        'payment_id' => $paymentId,
+                        'reason' => 'refunded',
+                        'message' => _("Refunded payment"),
+                        'refunded_amount' => $refunded->getAmount() / 100,
+                    ];
                     continue;
                 }
 
@@ -346,8 +369,12 @@ class ImportService
                         'payment_id' => $paymentId,
                         'reason' => 'no_order_id',
                     ]);
-                    $results['errors'][] = _("Skipping (no order ID): ") . $paymentId;
                     $results['skipped']++;
+                    $results['skipped_details'][] = [
+                        'payment_id' => $paymentId,
+                        'reason' => 'no_order_id',
+                        'message' => _("No order ID"),
+                    ];
                     continue;
                 }
 
@@ -361,14 +388,35 @@ class ImportService
                             'order_id' => $orderId,
                             'reason' => 'order_not_found',
                         ]);
-                        $results['errors'][] = _("Cannot retrieve order: ") . $orderId . _(" for payment: ") . $paymentId;
+                        $results['error_details'][] = [
+                            'payment_id' => $paymentId,
+                            'order_id' => $orderId,
+                            'reason' => 'order_not_found',
+                            'message' => _("Cannot retrieve order: ") . $orderId . _(" for payment: ") . $paymentId,
+                        ];
                         $results['skipped']++;
                         continue;
                     }
 
+                    if (function_exists('ksf_log')) {
+                        \ksf_log('square', 'info', 'Square stageFromApi: payment + order retrieved for staging', [
+                            'payment_id' => $paymentId,
+                            'square_order_id' => $orderId,
+                            'location_id' => $locId,
+                            'location_name' => $locName,
+                            'environment' => $env,
+                            'payment' => $this->squarePaymentSummary($payment),
+                            'order' => $this->squareOrderSummary($order),
+                        ]);
+                    }
+
                     $stagingId = $this->stagePaymentAndOrder($payment, $order, $locId, $locName, $env);
                     $results['staged']++;
-                    $results['errors'][] = _("Staged: ") . $paymentId;
+                    $results['staged_ids'][] = [
+                        'payment_id' => $paymentId,
+                        'square_order_id' => $orderId,
+                        'staging_id' => $stagingId,
+                    ];
 
                     $this->logMessage('INFO', sprintf('Payment %s staged successfully (ISU staging ID: %d)', $paymentId, $stagingId), [
                         'payment_id' => $paymentId,
@@ -382,16 +430,32 @@ class ImportService
                         'payment_id' => $paymentId,
                         'error' => $e->getMessage(),
                     ]);
-                    $results['errors'][] = _("Error staging ") . $paymentId . ": " . $e->getMessage();
+                    $results['error_details'][] = [
+                        'payment_id' => $paymentId,
+                        'reason' => 'exception',
+                        'message' => _("Error staging ") . $paymentId . ": " . $e->getMessage(),
+                        'exception' => get_class($e),
+                    ];
                 }
             }
         }
 
-        $this->logMessage('INFO', sprintf('Import staging complete: %d staged, %d skipped, %d errors', $results['staged'], $results['skipped'], count($results['errors'])), [
+        $this->logMessage('INFO', sprintf('Import staging complete: %d staged, %d skipped, %d errors', $results['staged'], $results['skipped'], count($results['error_details'])), [
             'staged' => $results['staged'],
             'skipped' => $results['skipped'],
-            'errors' => count($results['errors']),
+            'errors' => count($results['error_details']),
             'payments_found' => $results['payments_found'],
+        ]);
+
+        $this->logMessage('INFO', '=== Square import completed ===', [
+            'from_date' => $fromDate->format('Y-m-d'),
+            'to_date' => $toDate->format('Y-m-d'),
+            'location_filter' => $locationFilter,
+            'staged' => $results['staged'],
+            'skipped' => $results['skipped'],
+            'errors' => count($results['error_details']),
+            'payments_found' => $results['payments_found'],
+            'environment' => $env,
         ]);
 
         $this->squareImportLogDao->insertLog(
@@ -423,6 +487,7 @@ class ImportService
      */
     /**
      * @BABOK Related: NFR-ISU-007
+     * @BABOK Related: FR-SQ-022-002 Stage orders into ISP staging_orders via ISU stageEntity (planned)
      */
     private function stagePaymentAndOrder(
         Payment $payment,
@@ -510,6 +575,20 @@ class ImportService
         $orderData = [
             'square_order_id' => $order->getId(),
         ];
+
+        if (function_exists('ksf_log')) {
+            \ksf_log('square', 'info', 'Square stagePaymentAndOrder: data to set into ISU staging', [
+                'payment_id' => $payment->getId(),
+                'square_order_id' => $order->getId(),
+                'location_id' => $locationId,
+                'location_name' => $locationName,
+                'environment' => $environment,
+                'payment_data' => $paymentData,
+                'order_data' => $orderData,
+                'line_items' => $lineItems,
+                'line_item_count' => count($lineItems),
+            ]);
+        }
 
         $this->logMessage('INFO', sprintf('Staging payment %s via ISU (order %s)', $payment->getId(), $order->getId()), [
             'payment_id' => $payment->getId(),
@@ -1226,5 +1305,51 @@ class ImportService
             'total_tip' => $totalTip !== null ? $totalTip->getAmount() : 0,
             'line_items_count' => count($itemsArr),
         ];
+    }
+
+    private function squarePaymentSummary(\Square\Models\Payment $payment): array
+    {
+        $summary = [
+            'payment_id' => $payment->getId(),
+            'order_id' => $payment->getOrderId(),
+            'location_id' => $payment->getLocationId(),
+            'created_at' => $payment->getCreatedAt(),
+            'customer_id' => $payment->getCustomerId(),
+            'status' => $payment->getStatus(),
+        ];
+        $total = $payment->getTotalMoney();
+        if ($total !== null) {
+            $summary['total_amount'] = $total->getAmount() / 100;
+            $summary['currency'] = $total->getCurrency();
+        }
+        $refunded = $payment->getRefundedMoney();
+        if ($refunded !== null) {
+            $summary['refunded_amount'] = $refunded->getAmount() / 100;
+        }
+        $card = $payment->getCardDetails();
+        if ($card !== null && $card->getCard() !== null) {
+            $summary['card_brand'] = $card->getCard()->getCardBrand();
+            $summary['card_entry_method'] = $card->getEntryMethod();
+        }
+        return $summary;
+    }
+
+    private function squareOrderSummary(\Square\Models\Order $order): array
+    {
+        $summary = [
+            'order_id' => $order->getId(),
+            'location_id' => $order->getLocationId(),
+            'created_at' => $order->getCreatedAt(),
+            'customer_id' => $order->getCustomerId(),
+            'state' => $order->getState(),
+        ];
+        $total = $order->getTotalMoney();
+        if ($total !== null) {
+            $summary['total_amount'] = $total->getAmount() / 100;
+            $summary['currency'] = $total->getCurrency();
+        }
+        $lineItems = $order->getLineItems();
+        $summary['line_item_count'] = is_array($lineItems) ? count($lineItems) : 0;
+        return $summary;
     }
 }

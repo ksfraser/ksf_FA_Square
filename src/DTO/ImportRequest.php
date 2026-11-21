@@ -6,8 +6,9 @@ namespace ksfraser\FrontAccounting\Square\DTO;
 /**
  * Data Transfer Object for import form request data.
  * 
- * This class encapsulates all the form fields from the import page,
- * providing type safety and a clean interface for the business logic.
+ * Encapsulates all form fields from the Import Staging page,
+ * providing type safety and a clean interface for business logic.
+ * Replaces direct $_POST access in import.php.
  * 
  * @UML Note: Class diagram in ProjectDocs/UML.md
  * @BABOK Related: Requirements analysis, Solution evaluation
@@ -15,44 +16,84 @@ namespace ksfraser\FrontAccounting\Square\DTO;
 class ImportRequest
 {
     /**
-     * @var string
+     * @var string Action: 'stage', 'process', 'save_edit', 'delete', or ''
      */
-    private $action;
+    private string $action = '';
 
     /**
-     * @var int
+     * @var int Destination customer/debtor number
      */
-    private $destCust;
+    private int $destCust = 0;
 
     /**
-     * @var string
+     * @var string Start date in Y-m-d format (HTML date input)
      */
-    private $fromDate;
+    private string $fromDate = '';
 
     /**
-     * @var string
+     * @var string End date in Y-m-d format (HTML date input)
      */
-    private $toDate;
+    private string $toDate = '';
 
     /**
-     * @var bool
+     * @var bool Trial run mode
      */
-    private $trialRun;
+    private bool $trialRun = false;
 
     /**
-     * @var string
+     * @var string Adjustment item stock ID
      */
-    private $adjustmentItem;
+    private string $adjustmentItem = '';
 
     /**
-     * @var string
+     * @var string Tips item stock ID
      */
-    private $tipsItem;
+    private string $tipsItem = '';
 
     /**
-     * @var string
+     * @var string Location filter (Square location ID or '')
      */
-    private $locationFilter;
+    private string $locationFilter = '';
+
+    /**
+     * @var int Edit record ID (for edit actions)
+     */
+    private int $editId = 0;
+
+    /**
+     * @var string Edit form customer name
+     */
+    private string $editCustomerName = '';
+
+    /**
+     * @var float Edit form total collected
+     */
+    private float $editTotalCollected = 0.0;
+
+    /**
+     * @var float Edit form tax amount
+     */
+    private float $editTax = 0.0;
+
+    /**
+     * @var float Edit form tip amount
+     */
+    private float $editTip = 0.0;
+
+    /**
+     * @var float Edit form discount amount
+     */
+    private float $editDiscounts = 0.0;
+
+    /**
+     * @var int[] Processing IDs (for batch process actions)
+     */
+    private array $processIds = [];
+
+    /**
+     * @var int Branch code for processing
+     */
+    private int $branchCode = 0;
 
     public function __construct(
         string $action = '',
@@ -62,7 +103,15 @@ class ImportRequest
         bool $trialRun = false,
         string $adjustmentItem = '',
         string $tipsItem = '',
-        string $locationFilter = ''
+        string $locationFilter = '',
+        int $editId = 0,
+        string $editCustomerName = '',
+        float $editTotalCollected = 0.0,
+        float $editTax = 0.0,
+        float $editTip = 0.0,
+        float $editDiscounts = 0.0,
+        array $processIds = [],
+        int $branchCode = 0
     ) {
         $this->action = $action;
         $this->destCust = $destCust;
@@ -72,11 +121,19 @@ class ImportRequest
         $this->adjustmentItem = $adjustmentItem;
         $this->tipsItem = $tipsItem;
         $this->locationFilter = $locationFilter;
+        $this->editId = $editId;
+        $this->editCustomerName = $editCustomerName;
+        $this->editTotalCollected = $editTotalCollected;
+        $this->editTax = $editTax;
+        $this->editTip = $editTip;
+        $this->editDiscounts = $editDiscounts;
+        $this->processIds = $processIds;
+        $this->branchCode = $branchCode;
     }
 
     /**
      * Creates an ImportRequest from an array of data (e.g., $_POST).
-     * 
+     *
      * @param array $data Array of input data
      * @return self
      */
@@ -90,13 +147,21 @@ class ImportRequest
             isset($data['trial_run']) ? (bool)$data['trial_run'] : false,
             $data['adjustment'] ?? '',
             $data['tips'] ?? '',
-            $data['location_id'] ?? ''
+            $data['location_id'] ?? '',
+            isset($data['edit_id']) ? (int)$data['edit_id'] : 0,
+            $data['edit_customer_name'] ?? '',
+            isset($data['edit_total_collected']) ? (float)$data['edit_total_collected'] : 0.0,
+            isset($data['edit_tax']) ? (float)$data['edit_tax'] : 0.0,
+            isset($data['edit_tip']) ? (float)$data['edit_tip'] : 0.0,
+            isset($data['edit_discounts']) ? (float)$data['edit_discounts'] : 0.0,
+            isset($data['process_ids']) ? array_map('intval', $data['process_ids']) : [],
+            isset($data['branch_code']) ? (int)$data['branch_code'] : 0
         );
     }
 
     /**
      * Creates an ImportRequest from the $_POST superglobal.
-     * 
+     *
      * @return self
      */
     public static function fromPost(): self
@@ -106,11 +171,8 @@ class ImportRequest
 
     /**
      * Converts the DTO back to an array.
-     * 
+     *
      * @return array
-     */
-    /**
-     * @BABOK Related: NFR-ISU-007
      */
     public function toArray(): array
     {
@@ -123,47 +185,29 @@ class ImportRequest
             'adjustment' => $this->adjustmentItem,
             'tips' => $this->tipsItem,
             'location_id' => $this->locationFilter,
+            'edit_id' => $this->editId,
+            'edit_customer_name' => $this->editCustomerName,
+            'edit_total_collected' => $this->editTotalCollected,
+            'edit_tax' => $this->editTax,
+            'edit_tip' => $this->editTip,
+            'edit_discounts' => $this->editDiscounts,
+            'process_ids' => $this->processIds,
+            'branch_code' => $this->branchCode,
         ];
     }
 
     /**
-     * Checks if this is an import action request.
-     * 
-     * @return bool
-     */
-    /**
-     * @BABOK Related: NFR-ISU-007
-     */
-    public function isImportAction(): bool
-    {
-        return $this->action === 'o_import';
-    }
-
-    /**
-     * Validates the import request parameters.
-     * 
-     * @return array Validation result with 'valid' flag and 'error' message
-     */
-    public function validate(): array
-    {
-        if ($this->destCust <= 0) {
-            return ['valid' => false, 'error' => _("Please select a destination customer.")];
-        }
-
-        if ($this->fromDate === '' || $this->toDate === '') {
-            return ['valid' => false, 'error' => _("Please select a date range.")];
-        }
-
-        return ['valid' => true, 'error' => ''];
-    }
-
-    // Getters
-    /**
-     * @BABOK Related: NFR-ISU-007
+     * Returns the action type based on form submission.
+     * Detects which action button was pressed.
+     *
+     * @return string One of: 'stage', 'process', 'save_edit', 'delete', or ''
      */
     public function getAction(): string
     {
-        return $this->action;
+        if ($this->action !== '') {
+            return $this->action;
+        }
+        return '';
     }
 
     public function getDestCust(): int
@@ -176,9 +220,6 @@ class ImportRequest
         return $this->fromDate;
     }
 
-    /**
-     * @BABOK Related: NFR-ISU-007
-     */
     public function getToDate(): string
     {
         return $this->toDate;
@@ -194,9 +235,6 @@ class ImportRequest
         return $this->adjustmentItem;
     }
 
-    /**
-     * @BABOK Related: NFR-ISU-007
-     */
     public function getTipsItem(): string
     {
         return $this->tipsItem;
@@ -205,5 +243,63 @@ class ImportRequest
     public function getLocationFilter(): string
     {
         return $this->locationFilter;
+    }
+
+    public function getEditId(): int
+    {
+        return $this->editId;
+    }
+
+    public function getEditCustomerName(): string
+    {
+        return $this->editCustomerName;
+    }
+
+    public function getEditTotalCollected(): float
+    {
+        return $this->editTotalCollected;
+    }
+
+    public function getEditTax(): float
+    {
+        return $this->editTax;
+    }
+
+    public function getEditTip(): float
+    {
+        return $this->editTip;
+    }
+
+    public function getEditDiscounts(): float
+    {
+        return $this->editDiscounts;
+    }
+
+    public function getProcessIds(): array
+    {
+        return $this->processIds;
+    }
+
+    public function getBranchCode(): int
+    {
+        return $this->branchCode;
+    }
+
+    /**
+     * Validates the import request parameters.
+     *
+     * @return array Validation result with 'valid' flag and 'error' message
+     */
+    public function validate(): array
+    {
+        if ($this->destCust <= 0) {
+            return ['valid' => false, 'error' => _("Please select a destination customer.")];
+        }
+
+        if ($this->fromDate === '' || $this->toDate === '') {
+            return ['valid' => false, 'error' => _("Please select a date range.")];
+        }
+
+        return ['valid' => true, 'error' => ''];
     }
 }

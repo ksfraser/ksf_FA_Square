@@ -349,6 +349,121 @@ to Square and do not belong in a generic staging module.
 
 ---
 
+### FR-SQ-021: Customer Staging & Matching (Square → FA Debtor)
+
+**Description**: Customers pulled from Square via `CustomersApi::listCustomers()` are staged
+into ISP's unified `staging_customers` table and matched against existing FA debtors.
+The ISP customer review UI presents unmatched customers with a debtor dropdown (default
+`--unmatched--`), a "Match" button, and a "Create" button. Matched customers default the
+dropdown to the matched debtor; already-matched customers show only an "Unmatch" button.
+Matches are stored in `0_square_customer_mappings` (and ISU `fa_debtor_no`) so repeat
+customers do not require re-matching.
+
+| ID | Requirement | Implementation | Status |
+|----|-------------|----------------|--------|
+| FR-SQ-021-001 | Retrieve customers via `CustomersApi::listCustomers()` (paginated, date-filtered) | `src/Pull/CustomerImporter.php` | 🔄 Planned |
+| FR-SQ-021-002 | Stage customers into ISP `staging_customers` via ISU `stageCustomer` hook | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-021-003 | Match Square customer to FA debtor by email/phone/name | `CustomerService::matchCustomer()` | 🔄 Planned |
+| FR-SQ-021-004 | UI: debtor DDL default `--unmatched--`, Match + Create buttons for new customers | `pages/customer_match.php` | 🔄 Planned |
+| FR-SQ-021-005 | UI: default DDL to matched debtor; only Unmatch button when already matched | `pages/customer_match.php` | 🔄 Planned |
+| FR-SQ-021-006 | Store debtor mapping so repeat customers are not re-matched | `0_square_customer_mappings` + ISU `fa_debtor_no` | 🔄 Planned |
+| FR-SQ-021-007 | Log each customer match decision via ksf_FA_Log | `ksf_log('square', ...)` | 🔄 Planned |
+
+---
+
+### FR-SQ-022: Order Staging & Matching (Square Orders → FA Sales Orders)
+
+**Description**: Square Orders retrieved via `OrdersApi::searchOrders()` (with or without
+payments) are staged into ISP staging tables and matched against existing FA Sales Orders.
+Unmatched orders are presented in the ISP review UI with a debtor/branch dropdown and
+Create button. Matched orders default the dropdown. Orders imported from FA already exist
+in FA and should match 100% (customer/branch/line items/date/amount).
+
+| ID | Requirement | Implementation | Status |
+|----|-------------|----------------|--------|
+| FR-SQ-022-001 | Retrieve orders via `OrdersApi::searchOrders()` (date range, location filter) | `src/Pull/OrderImporter::getOrders()` | 🔄 Planned |
+| FR-SQ-022-002 | Stage orders into ISP `staging_orders` via ISU `stageEntity` hook | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-022-003 | Stage order line items into ISP `staging_line_items` | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-022-004 | Match staged order to existing FA Sales Order (customer/branch/line items/date/amount) | `MatchingService` | 🔄 Planned |
+| FR-SQ-022-005 | UI: debtor/branch DDL, Match + Create buttons for new orders | `pages/order_match.php` | 🔄 Planned |
+| FR-SQ-022-006 | 100% auto-match for orders originally sent from FA | Match on customer/branch/line items/date | 🔄 Planned |
+| FR-SQ-022-007 | If order only in Square: Create button creates FA Sales Order | `createDebtorFromStaged()` / FA Sales Order creation | 🔄 Planned |
+| FR-SQ-022-008 | Log each order match decision via ksf_FA_Log | `ksf_log('square', ...)` | 🔄 Planned |
+
+---
+
+### FR-SQ-023: Invoice Staging & Matching (Square Invoices → FA Sales Invoices)
+
+**Description**: Square Invoices retrieved via `InvoicesApi::listInvoices()`/`SearchInvoices()`
+(including unpaid/draft invoices awaiting payment) are staged and matched against existing
+FA Sales Invoices. Invoices originally sent from FA (via `square_invoice*` payment term)
+should match 100%. Invoices created only in Square need a Create button to generate a FA
+Sales Invoice.
+
+| ID | Requirement | Implementation | Status |
+|----|-------------|----------------|--------|
+| FR-SQ-023-001 | Retrieve invoices via `InvoicesApi::listInvoices()`/`SearchInvoices()` | `src/Pull/InvoiceImporter.php` | 🔄 Planned |
+| FR-SQ-023-002 | Stage invoices into ISP `staging_invoices` via ISU `stageEntity` hook | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-023-003 | Match staged invoice to existing FA Sales Invoice (customer/branch/line items/date/amount) | `MatchingService` | 🔄 Planned |
+| FR-SQ-023-004 | 100% auto-match for invoices originally sent from FA | Match on customer/branch/line items/date/amount | 🔄 Planned |
+| FR-SQ-023-005 | UI: debtor/branch DDL, Match + Create buttons for new invoices | `pages/invoice_match.php` | 🔄 Planned |
+| FR-SQ-023-006 | Create FA Sales Invoice from Square-only invoice | FA Sales Invoice creation | 🔄 Planned |
+| FR-SQ-023-007 | Log each invoice match decision via ksf_FA_Log | `ksf_log('square', ...)` | 🔄 Planned |
+
+---
+
+### FR-SQ-024: Catalog/Product Staging (Square Catalog → FA stock_master)
+
+**Description**: Square Catalog items retrieved via `CatalogApi::listCatalog()`/`SearchCatalogObjects()`
+that do not exist in FA `stock_master` are staged for review. The admin creates each item
+one at a time, assigning it to the correct FA category. An admin option sets the default
+Square pricebook; Square prices are compared against that pricebook.
+
+| ID | Requirement | Implementation | Status |
+|----|-------------|----------------|--------|
+| FR-SQ-024-001 | Retrieve catalog objects via `CatalogApi::listCatalog()`/`SearchCatalogObjects()` | `src/Pull/CatalogImporter.php` | 🔄 Planned |
+| FR-SQ-024-002 | Stage products into ISP `staging_products` via ISU `stageEntity` hook | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-024-003 | Detect products not in FA `stock_master` (by SKU/catalog_object_id) | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-024-004 | UI: create product one at a time with category assignment | `pages/product_match.php` | 🔄 Planned |
+| FR-SQ-024-005 | Admin option: default Square pricebook dropdown | `pages/config.php` + `Settings::getDefaultPricebook()` | 🔄 Planned |
+| FR-SQ-024-006 | Compare Square prices against configured pricebook; flag mismatches | `src/Services/PriceBookService.php` | 🔄 Planned |
+| FR-SQ-024-007 | Log each product match/create decision via ksf_FA_Log | `ksf_log('square', ...)` | 🔄 Planned |
+
+---
+
+### FR-SQ-025: Coupon/Discount Staging (Square CatalogDiscount → FA)
+
+**Description**: Square Catalog objects of type `DISCOUNT` are staged for review. A
+dedicated coupon/discount module spec for FA is TBD. Staging preserves the discount data
+(percentage, fixed amount, name) until the FA module is built.
+
+| ID | Requirement | Implementation | Status |
+|----|-------------|----------------|--------|
+| FR-SQ-025-001 | Retrieve discounts via `CatalogApi::searchCatalogObjects(type=DISCOUNT)` | `src/Pull/CatalogImporter.php` | 🔄 Planned |
+| FR-SQ-025-002 | Stage discounts into ISP `staging_coupons` / `staging_discounts` via ISU `stageEntity` | `src/Staging/SquareToDtoMapper.php` | 🔄 Planned |
+| FR-SQ-025-003 | Preserve discount percentage/fixed amount/name in raw_json + typed columns | `src/Models/StagingDiscount.php` | 🔄 Planned |
+| FR-SQ-025-004 | UI: review staged discounts; create FA discount when module ready | `pages/discount_match.php` | 🔄 Planned |
+| FR-SQ-025-005 | Log each discount staging decision via ksf_FA_Log | `ksf_log('square', ...)` | 🔄 Planned |
+
+---
+
+### FR-SQ-026: Pricebook Admin & Price Cleanup
+
+**Description**: Admin configures which Square pricebooks to push to Square (checkbox set).
+Products are sent to Square at the configured pricebook price; any Square prices that do
+not match the selected pricebooks are flagged for cleanup/deletion. This prevents stale
+prices (4-5-6 price variants) from accumulating in Square.
+
+| ID | Requirement | Implementation | Status |
+|----|-------------|----------------|--------|
+| FR-SQ-026-001 | Admin checkbox set of pricebooks to push to Square | `pages/config.php` | 🔄 Planned |
+| FR-SQ-026-002 | Send products to Square at selected pricebook price | `CatalogExporter::upsertProduct()` | 🔄 Planned |
+| FR-SQ-026-003 | Flag Square prices not matching selected pricebooks | `src/Services/PriceBookService.php` | 🔄 Planned |
+| FR-SQ-026-004 | Option to delete non-matching Square prices | `CatalogExporter::deleteProduct()` | 🔄 Planned |
+| FR-SQ-026-005 | Log pricebook push/cleanup decisions via ksf_FA_Log | `ksf_log('square', ...)` | 🔄 Planned |
+
+---
+
 ## 4. Non-Functional Requirements
 
 | ID | Requirement | Target |
@@ -388,6 +503,12 @@ to Square and do not belong in a generic staging module.
 | `ksf_import_square_items` | Line items staging |
 | `ksf_import_square_payments` | Payment ↔ FA transaction xref |
 | `ksf_import_square_sales` | Transaction ↔ FA invoice xref |
+| `ksf_import_square_customers` | Customer staging (Square → debtor mapping) |
+| `ksf_import_square_orders` | Order staging (Square Order → FA Sales Order candidate) |
+| `ksf_import_square_invoices` | Invoice staging (Square Invoice → FA Sales Invoice candidate) |
+| `ksf_import_square_products` | Product staging (Square Catalog → stock_master candidate) |
+| `ksf_import_square_coupons` | Coupon/Discount staging (Square CatalogDiscount → FA discount candidate) |
+| `ksf_import_square_pricebooks` | Pricebook configuration (selected pricebooks to push to Square) |
 
 ---
 
@@ -446,6 +567,7 @@ src/
 | 2.1 | 2026-08-20 | KSFraser | Added FR-SQ-016 (ISU config absorption), FR-SQ-017 (staging ownership), FR-SQ-018 (absorbed fields) |
 | 2.2 | 2026-08-23 | KSFraser | Added FR-SQ-019 (ISU Repository Adapter Layer), FR-SQUARE-ISU-001 through 005, NFR-ISU-001 through 004 |
 | 2.3 | 2026-08-24 | KSFraser | Deprecated FR-SQ-019 adapters, added FR-SQ-020 (Hooks+DTO Integration) |
+| 2.4 | 2026-11-16 | KSFraser | Added FR-SQ-021 (Customer Staging & Matching), FR-SQ-022 (Order Staging & Matching), FR-SQ-023 (Invoice Staging & Matching), FR-SQ-024 (Catalog/Product Staging), FR-SQ-025 (Coupon/Discount Staging), FR-SQ-026 (Pricebook Admin & Price Cleanup) |
 
 ---
 
