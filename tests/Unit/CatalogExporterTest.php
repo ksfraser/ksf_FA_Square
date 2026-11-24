@@ -29,6 +29,7 @@ class CatalogExporterTest extends TestCase
         $this->mockClient->method('getCatalogApi')->willReturn($this->mockCatalogApi);
 
         $this->exporter = new CatalogExporter($this->mockClient, $this->mockSettings);
+        $this->exporter->setProductAttributesActive(true);
     }
 
     public function testUpsertProduct(): void
@@ -548,5 +549,47 @@ class CatalogExporterTest extends TestCase
         $this->assertTrue($variationData->getAvailableForBooking());
         $this->assertFalse($variationData->getSellable());
         $this->assertTrue($variationData->getStockable());
+    }
+
+    public function testUpsertProductNoVariationsWhenProductAttributesInactive(): void
+    {
+        $this->stubEmptyCategorySearch();
+        $captured = [];
+        $this->mockSuccessUpserts([], $captured);
+
+        $this->exporter->setProductAttributesActive(false);
+
+        $this->exporter->upsertProduct('TEST-SKU', 'Test Item', 'Test Description', 'General', 1000, 'CAD', '', 0.0, null, [
+            'measurement_unit_id' => 'g:Weight',
+            'custom_attributes' => [
+                ['attr_key' => 'brand', 'attr_value' => 'Acme'],
+            ],
+        ]);
+
+        $itemRequest = $this->capturedItemRequest($captured);
+        $this->assertNotNull($itemRequest);
+        $itemData = $itemRequest->getObject()->getItemData();
+        $this->assertNotNull($itemData);
+        $variations = $itemData->getVariations();
+        $this->assertNull($variations);
+    }
+
+    public function testUpsertProductVariationsWhenProductAttributesActive(): void
+    {
+        $this->stubEmptyCategorySearch();
+        $captured = [];
+        $this->mockSuccessUpserts([], $captured);
+
+        $this->exporter->setProductAttributesActive(true);
+
+        $this->exporter->upsertProduct('TEST-SKU', 'Test Item', 'Test Description', 'General', 1000, 'CAD', '', 0.0, null, []);
+
+        $itemRequest = $this->capturedItemRequest($captured);
+        $this->assertNotNull($itemRequest);
+        $itemData = $itemRequest->getObject()->getItemData();
+        $this->assertNotNull($itemData);
+        $variations = $itemData->getVariations();
+        $this->assertNotNull($variations);
+        $this->assertCount(1, $variations);
     }
 }

@@ -1379,6 +1379,182 @@ contact registry is FA core's, so it keeps FA core's names — `0_crm_persons`,
 counterpart for it. Our naming rule applies to tables we own, not to tables
 FA owns.
 
+### 12.2.1 FA core upgrade — CRM contact table preservation
+
+**FA core's own upgrade drops and recreates `0_crm_persons` and
+`0_crm_contacts`.** `sql/alter2.3.sql` (`DROP TABLE IF EXISTS 0_crm_persons`,
+`DROP TABLE IF EXISTS 0_crm_contacts`, then `CREATE` + `INSERT ... SELECT` from
+`0_debtors_master` / `0_cust_branch` / `0_suppliers`) replaces the tables
+entirely. Any `0_crm_persons` / `0_crm_contacts` rows not derivable from those
+three core tables are **lost**. This is a destructive, non-reversible data
+transformation — not merely additive schema change.
+
+**Do not rely on manual pre-upgrade backups.** Users will not remember to dump
+`0_crm_persons` / `0_crm_contacts` before clicking upgrade. Instead:
+
+1. **Shadow tables** — the module creates `0_ksf_crm_persons_shadow` and
+   `0_ksf_crm_contacts_shadow` as part of its `activate_extension()` →
+   `update_databases()` install map. Same schema as the core tables plus a
+   `source_module` column and `synced_at` timestamp.
+2. **Write-through** — whenever module code writes custom rows to the native
+   `0_crm_persons` / `0_crm_contacts` (via `add_crm_person()` /
+   `add_crm_contact()` or equivalent), it writes the same row to the shadow
+   table. Standard customer/supplier persons written by FA core itself are
+   repopulated by the core upgrade SQL and do not need shadowing.
+3. **Post-upgrade restore** — an `fa_patch` subclass runs in `install()`
+   (after core SQL) and re-inserts any shadow rows missing from core, matched
+   on natural key (`user_id` for persons; `user_id` + `type` + `action` +
+   `entity_id` for contacts) — **not** on `id`, since ids are reassigned on
+   rebuild.
+
+**The `fa_patch` glob path.** FA core's `get_installers()`
+(`admin/includes/fa_patch.class.inc`) glob-scans `<FA>/sql/alterX.X.php` for
+`fa_patch` subclasses and runs them in version order during a database upgrade.
+A module can drop its own `alter_*.php` into FA core's `sql/` directory to
+participate in the upgrade — no core patching needed. Module `sql/` directories
+are **not** auto-discovered through this mechanism; module upgrade SQL is driven
+explicitly from `activate_extension()` → `update_databases()` → `db_import()`.
+
+**Version numbering.** `inst_upgrade.php:37` looks up **exactly one** patch:
+`$installers[$site_status[$comp]['version']]`. One click = one patch; version
+advances to `$install->version`. Patches do **not** auto-chain through
+intermediate versions. A single patch should span `$previous` (current
+`version_id`) to `$version` (target). Do **not** use symlinks —
+`get_installers()` reads `$install->previous` as a PHP property, not a
+filename. Do **not** use a version like `2.4.99` — `post_install()` writes it
+to `0_sys_prefs.version_id` and that is wrong.
+
+**See `ksf_FA_NativeResponder/src/FrontAccounting/NativeResponder/Native/FaPersonNative.php` and
+`FaContactNative.php` for the shadow write-through logic, and
+`ksf_FA_NativeResponder/cron/person_shadow_check.php` and
+`contact_shadow_check.php` for the nightly drift-check/restore scripts.**
+
+**See `ksf_FA_NativeResponder/sql/` for shadow table DDL.** (Shadow tables are
+created via `activate_extension()` → `update_databases()` → `db_import()`, not
+via `fa_patch` upgrade scripts — the shadow is module-owned, not core-owned.)
+
+### 12.2.2 Module ownership of native contact/person tables (owner decision, 2026-11)
+
+**One module owns each native FA contact/person table.** This prevents the
+scatter that caused data loss during FA core upgrades (multiple modules writing
+to the same core table, no single point of truth for shadow write-through).
+All native table access goes through `ksf_FA_NativeResponder`, not through
+individual module hooks.
+
+| Module | Owns | Native functions | Shadow table | Hook verbs |
+|---|---|---|---|---|
+| `ksf_FA_NativeResponder` | `0_crm_persons` | `add_crm_person`, `update_crm_person`, `delete_crm_person`, `get_crm_person` | `0_ksf_crm_persons_shadow` | `FETCH_PERSON`, `SEARCH_PERSON`, `CREATE_PERSON`, `UPDATE_PERSON`, `DELETE_PERSON` |
+| `ksf_FA_NativeResponder` | `0_crm_contacts` | `add_crm_contact`, `delete_crm_contact`, `get_crm_contact` | `0_ksf_crm_contacts_shadow` | `FETCH_CONTACT`, `SEARCH_CONTACT`, `CREATE_CONTACT`, `UPDATE_CONTACT`, `DELETE_CONTACT` |
+| `ksf_FA_NativeResponder` | `0_debtors_master` | `add_customer`, `update_customer`, `delete_customer`, `get_customer`, `get_customer_by_ref`, `is_new_customer`, `get_customer_name` | (not shadowed) | `FETCH_CUSTOMER`, `SEARCH_CUSTOMER`, `CREATE_CUSTOMER`, `UPDATE_CUSTOMER`, `EXISTS_CUSTOMER`, `DELETE_CUSTOMER` |
+
+**Rules:**
+- **No raw SQL against `0_crm_persons`, `0_crm_contacts`, or `0_debtors_master`** from any module.
+  All writes go through `ksf_FA_NativeResponder` hook responders using the
+  `FETCH_*`/`SEARCH_*`/`CREATE_*`/`UPDATE_*`/`DELETE_*` verb family with
+  DTOs from `ksfraser/fa-classes` (`DebtorMaster`, `CrmPerson`, `CrmContact`) and
+  the `ResponseEnvelope` pattern (ADR-005).
+- **Write-through to shadow.** Every write to `0_crm_persons` or `0_crm_contacts` also mirrors to
+  the corresponding shadow table in the same transaction inside the `Native`
+  layer (`FaPersonNative`/`FaContactNative`). This enables post-upgrade restore
+  without manual pre-backup. Debtors are not shadowed — FA core does not
+  `DROP 0_debtors_master` during upgrades.
+- **Read-through shadow sync.** Every read (`FETCH_PERSON`, `FETCH_CONTACT`)
+  also mirrors the row into the shadow table via `INSERT IGNORE`, so
+  native-created persons/contacts are captured on first access.
+- **ksf_FA_CRM_Contact** wraps/extends `ksf_FA_NativeResponder` with
+  CRM-specific extra fields in its own `0_ksf_crm_contact_extra` table keyed
+  on `crm_persons.id`. It does not write to native tables directly.
+- **ksf_FA_HRM_Employee** uses `ksf_FA_NativeResponder` `FETCH_PERSON`/`FETCH_CONTACT`
+  to resolve the underlying person/contact record, then stores HRM-specific
+  fields in its own `0_ksf_hrm_employee` table keyed by `person_id`.
+- **ksf_FA_Customer** abstains from debtor/customer verbs. Its hook responders
+  throw `E_USER_DEPRECATED` errors directing callers to
+  `ksf_FA_NativeResponder`. `ksf_FA_NativeResponder` is the authoritative owner
+  of `FETCH_CUSTOMER`/`SEARCH_CUSTOMER`/`CREATE_CUSTOMER`/`UPDATE_CUSTOMER`/`EXISTS_CUSTOMER`/`DELETE_CUSTOMER`.
+- **ksf_FA_User** stub module — users are persons (`crm_persons`). It delegates
+  all native table access to `ksf_FA_NativeResponder` via `FETCH_USER`/
+  `UPDATE_USER`/`DELETE_USER` verbs. User-specific fields live in
+  `0_ksf_user_extension` keyed on `crm_persons.id`. It does not write to
+  native tables directly.
+- **ksf_FA_Lead** stub module — leads are persons (`crm_persons`). It delegates
+  all native table access to `ksf_FA_NativeResponder`. Lead-specific fields
+  live in `0_ksf_crm_leads` keyed on `crm_persons.id`.
+
+**ksf_FA_Common deprecation.** The read resolvers in
+`ksf_FA_Common/src/ContactResolver/` (`ContactResolver`, `FaContactResolver`,
+`FaPersonResolver`) remain for backward compatibility but are deprecated.
+New code must use `ksf_FA_NativeResponder` `FETCH_PERSON`/`FETCH_CONTACT`
+instead. The ksf_FA_Common resolvers will emit migration `trigger_error()`
+notices directing callers to `ksf_FA_NativeResponder`.
+
+**ksf_FA_Person / ksf_FA_Contact removed.** These modules previously duplicated
+`ksf_FA_NativeResponder` with parallel hook verbs (`get_person`/`set_person` /
+`get_contact`/`set_contact`) and separate shadow-table logic. They are removed;
+all contact/person native access goes through `ksf_FA_NativeResponder`.
+
+**Read-through shadow sync (keep shadows current without manual backup).**
+Every read of a native person or contact also mirrors it into the shadow table
+via `INSERT IGNORE ... SELECT ... FROM <native_table> WHERE id = ?`. This means:
+
+- `FETCH_PERSON` calls `FaPersonNative::mirrorToShadow()` — debtors/suppliers
+  created by native FA are captured on first read.
+- `FETCH_CONTACT` calls `FaContactNative::mirrorToShadow()` — contact relations
+  created by native FA are captured on first read.
+
+This is an eventually-consistent pattern: any person/contact ever read through
+the NativeResponder will be in shadow after the upgrade. Rows never read will
+still be missing — hence the nightly cron.
+
+**Nightly cron (drift detection and auto-heal).**
+`ksf_FA_NativeResponder` ships cron scripts that find native rows missing from
+shadow and optionally auto-sync them:
+
+- `ksf_FA_NativeResponder/cron/person_shadow_check.php [--fix]`
+- `ksf_FA_NativeResponder/cron/contact_shadow_check.php [--fix]`
+
+Run nightly from inside the FA container context (FA includes available).
+Without `--fix`, it reports mismatches only. With `--fix`, it syncs each
+missing row into shadow. This guarantees that even persons/contacts never
+read through the module are captured before the next FA core upgrade.
+
+**Debtor + user + employee (shared person).**
+One physical person can be a debtor (native), a user (custom), and an employee
+(custom) simultaneously. The shadow matches on `user_id` (natural key), not on
+`id` (reassigned on rebuild). During restore:
+1. Persons: insert shadow rows where `NOT EXISTS (user_id = shadow.user_id)` —
+   core-managed debtors already exist in core, so they're skipped; only custom
+   persons not rebuilt by core are inserted.
+2. Contacts: join shadow `user_id` → core person → insert missing contact
+   relations matched on `person_id + type + action + entity_id`.
+
+The debtor's contact relation (rebuilt by core) is skipped; only the
+user/employee contact relations (not derivable from core tables) are restored.
+
+### 12.2.3 Debtor/Customer module ownership (owner decision, 2026-11)
+
+**`ksf_FA_NativeResponder` is the sole owner of native FA debtor/customer table
+access** (`0_debtors_master`). It wraps FA's native debtor functions and exposes
+them via FA hook responders. `ksf_FA_Customer` still exists but its hook
+responders throw deprecation errors directing callers to NativeResponder.
+
+| Hook verb | Native function | Operation |
+|---|---|---|
+| `FETCH_CUSTOMER` | `get_customer()`, `get_customer_by_ref()` | Read debtor by id, reference, or email |
+| `SEARCH_CUSTOMER` | SQL against `0_debtors_master` | Search debtors |
+| `CREATE_CUSTOMER` | `add_customer()` | Create debtor + branch + default contact |
+| `UPDATE_CUSTOMER` | `update_customer()` | Update debtor fields |
+| `EXISTS_CUSTOMER` | `get_customer()` | Check debtor existence by id |
+| `DELETE_CUSTOMER` | `delete_customer()` | Delete debtor (with contact cleanup) |
+
+**`ksf_FA_Customer` abstains.** Its hook responders throw
+`E_USER_DEPRECATED` errors directing callers to
+`ksf_FA_NativeResponder`. `ksf_FA_CRM_Customer` (future) may answer
+`hook_invoke_first()` to take over from NativeResponder once it is working.
+
+**No separate `ksf_FA_Debtor` module.** The debtor/customer table is managed by
+`ksf_FA_NativeResponder` alone. A separate debtor module would create conflicting
+ownership claims and duplicate hook responders.
+
 ### 12.3 Entity Type Registry — RELATED_ENTITY_TYPES hook
 
 **The entity registry** (`ksfraser\FrontAccounting\Common\Repository\EntityRegistry`)

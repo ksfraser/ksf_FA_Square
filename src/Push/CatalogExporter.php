@@ -43,15 +43,110 @@ class CatalogExporter implements CatalogExporterInterface
     private $settings;
 
     /**
+     * @var bool|null Override for FA_ProductAttributes active state (testing)
+     */
+    private $productAttributesActive;
+
+    /**
      * @param SquareClient $client
      * @param SettingsInterface $settings
-     * @since 2.0.0
+     * @param bool|null $productAttributesActive Override FA_PA active state (null = auto-detect)
+     * @since 2.4.4
      * @BABOK Related: FR-SQ-001
      */
-    public function __construct(SquareClient $client, SettingsInterface $settings)
+    public function __construct(SquareClient $client, SettingsInterface $settings, ?bool $productAttributesActive = null)
     {
         $this->client = $client;
         $this->settings = $settings;
+        $this->productAttributesActive = $productAttributesActive;
+    }
+
+    /**
+     * Override FA_ProductAttributes active state (primarily for testing).
+     *
+     * @param bool|null $active
+     * @return void
+     */
+    public function setProductAttributesActive(?bool $active): void
+    {
+        $this->productAttributesActive = $active;
+    }
+
+    /**
+     * Determine whether FA_ProductAttributes is active for this request.
+     *
+     * Primary: ask FA_ProductAttributes via the capability contract
+     * (hook_invoke_first 'respondToCapabilityRequest' with
+     * 'has:product_attributes'). hook_invoke_first only calls hooks classes
+     * for active extensions, so an inactive FA_PA never responds.
+     *
+     * Fallback: class_exists / installed_extensions / table presence.
+     *
+     * @return bool
+     * @since 2.4.4
+     */
+    private function isProductAttributesActive(): bool
+    {
+        if ($this->productAttributesActive !== null) {
+            return $this->productAttributesActive;
+        }
+
+        if (function_exists('hook_invoke_first')) {
+            $data = [];
+            $response = hook_invoke_first('respondToCapabilityRequest', $data, [
+                'request' => 'has:product_attributes',
+            ]);
+            if ($response !== null
+                && isset($data['module'])
+                && $data['module'] === 'FA_ProductAttributes'
+            ) {
+                return (bool)($data['has_capability'] ?? false);
+            }
+        }
+
+        if (class_exists('hooks_FA_ProductAttributes', false)) {
+            return true;
+        }
+
+        if (isset($GLOBALS['installed_extensions']) && is_array($GLOBALS['installed_extensions'])) {
+            foreach ($GLOBALS['installed_extensions'] as $extension) {
+                if (!is_array($extension)) {
+                    continue;
+                }
+                $name = $extension['name'] ?? $extension['package'] ?? '';
+                if ($name === 'FA_ProductAttributes' || $name === 'ksf_FA_ProductAttributes') {
+                    return !empty($extension['active']);
+                }
+            }
+            return false;
+        }
+
+        return $this->productHierarchyTableExists();
+    }
+
+    /**
+     * Check if product_hierarchy table exists (FA_PA schema probe).
+     *
+     * @return bool
+     */
+    private function productHierarchyTableExists(): bool
+    {
+        $result = \db_query("SHOW TABLES LIKE '{$this->getTablePrefix()}product_hierarchy'");
+        return $result !== false && \db_num_rows($result) > 0;
+    }
+
+    /**
+     * Get the FA table prefix.
+     *
+     * @return string
+     */
+    private function getTablePrefix(): string
+    {
+        global $db_connections;
+        $company = isset($GLOBALS['user_company']) ? (int)$GLOBALS['user_company'] : 0;
+        return isset($db_connections[$company]['tbpref'])
+            ? (string)$db_connections[$company]['tbpref']
+            : '0_';
     }
 
     /**
@@ -508,26 +603,56 @@ class CatalogExporter implements CatalogExporterInterface
             $item->setCategoryId($categoryId);
         }
 
-        $fulfillment = isset($attributes['fulfillment']) && is_array($attributes['fulfillment']) ? $attributes['fulfillment'] : [];
-        if (count($fulfillment) > 0) {
-            $productType = (string)($fulfillment['product_type'] ?? 'REGULAR');
-            $isService = $productType === 'SERVICE';
-            $item->setProductType($isService ? 'APPOINTMENTS_SERVICE' : 'REGULAR');
-            if ($isService && !empty($fulfillment['service_duration_minutes'])) {
-                $variationData->setServiceDuration((int)$fulfillment['service_duration_minutes'] * 60);
-            }
-            if (array_key_exists('available_for_booking', $fulfillment)) {
-                $variationData->setAvailableForBooking((bool)$fulfillment['available_for_booking']);
-            }
-            if (array_key_exists('sellable', $fulfillment)) {
-                $variationData->setSellable((bool)$fulfillment['sellable']);
-            }
-            if (array_key_exists('stockable', $fulfillment)) {
-                $variationData->setStockable((bool)$fulfillment['stockable']);
-            }
-        }
+        // Only build Square variations when FA_ProductAttributes is active.
+        // When FA_PA is inactive, every item is pushed as a simple item
+        // (no variation wrapper, no attribute-derived variation data).
+        if ($this->isProductAttributesActive()) {
+            $variationData = new CatalogItemVariation();
+            $variationData->setName($name);
+            $variationData->setSku($sku);
+            $variationData->setPricingType('FIXED_PRICING');
+            $variationData->setPriceMoney(new Money());
+            $variationData->getPriceMoney()->setAmount($priceCents);
+            $variationData->getPriceMoney()->setCurrency($currency);
+            $variationData->setTrackInventory(true);
 
-        $item->setVariations([$variationObject]);
+            $measurementUnitId = isset($attributes['measurement_unit_id']) ? (string)$attributes['measurement_unit_id'] : '';
+            if ($measurementUnitId !== '') {
+                $variationData->setMeasurementUnitId($measurementUnitId);
+            }
+
+            $upc = isset($attributes['upc']) ? (string)$attributes['upc'] : '';
+            if ($upc !== '') {
+                $variationData->setUpc($upc);
+            }
+
+            $variationObject = new CatalogObject('ITEM_VARIATION', $existingVariationId ?? ('#' . $sku . '_var'));
+            $variationObject->setItemVariationData($variationData);
+            if ($existingVariationVersion !== null) {
+                $variationObject->setVersion($existingVariationVersion);
+            }
+
+            $fulfillment = isset($attributes['fulfillment']) && is_array($attributes['fulfillment']) ? $attributes['fulfillment'] : [];
+            if (count($fulfillment) > 0) {
+                $productType = (string)($fulfillment['product_type'] ?? 'REGULAR');
+                $isService = $productType === 'SERVICE';
+                $item->setProductType($isService ? 'APPOINTMENTS_SERVICE' : 'REGULAR');
+                if ($isService && !empty($fulfillment['service_duration_minutes'])) {
+                    $variationData->setServiceDuration((int)$fulfillment['service_duration_minutes'] * 60);
+                }
+                if (array_key_exists('available_for_booking', $fulfillment)) {
+                    $variationData->setAvailableForBooking((bool)$fulfillment['available_for_booking']);
+                }
+                if (array_key_exists('sellable', $fulfillment)) {
+                    $variationData->setSellable((bool)$fulfillment['sellable']);
+                }
+                if (array_key_exists('stockable', $fulfillment)) {
+                    $variationData->setStockable((bool)$fulfillment['stockable']);
+                }
+            }
+
+            $item->setVariations([$variationObject]);
+        }
 
         $modifierLists = isset($attributes['modifier_lists']) && is_array($attributes['modifier_lists']) ? $attributes['modifier_lists'] : [];
         if (count($modifierLists) > 0) {

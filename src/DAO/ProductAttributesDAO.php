@@ -242,6 +242,66 @@ class ProductAttributesDAO
     }
 
     /**
+     * Brand name for a stock item, resolved via lookup table join.
+     *
+     * Returns null when the brand name in product_identifiers does not exist
+     * in product_identifier_lookups (type='brand'), ensuring we never export
+     * a denormalized/orphaned brand name.
+     *
+     * @param string $stockId Stock ID
+     * @return string|null Brand name or null
+     */
+    public function getBrand(string $stockId): ?string
+    {
+        if (!$this->tableExists('product_identifiers') || !$this->tableExists('product_identifier_lookups')) {
+            return null;
+        }
+
+        $sql = "SELECT l.name AS brand_name
+             FROM {$this->tablePrefix}product_identifiers i
+             INNER JOIN {$this->tablePrefix}product_identifier_lookups l ON l.type = 'brand' AND l.name = i.brand
+             WHERE i.stock_id = " . \db_escape($stockId) . " LIMIT 1";
+
+        $result = \db_query($sql);
+        $row = \db_fetch_assoc($result);
+        if ($row === false || $row === null) {
+            return null;
+        }
+        $value = $row['brand_name'] ?? '';
+        return $value !== '' ? (string)$value : null;
+    }
+
+    /**
+     * Manufacturer name for a stock item, resolved via lookup table join.
+     *
+     * Returns null when the manufacturer name in product_identifiers does not
+     * exist in product_identifier_lookups (type='manufacturer'), ensuring we
+     * never export a denormalized/orphaned manufacturer name.
+     *
+     * @param string $stockId Stock ID
+     * @return string|null Manufacturer name or null
+     */
+    public function getManufacturer(string $stockId): ?string
+    {
+        if (!$this->tableExists('product_identifiers') || !$this->tableExists('product_identifier_lookups')) {
+            return null;
+        }
+
+        $sql = "SELECT l.name AS manufacturer_name
+             FROM {$this->tablePrefix}product_identifiers i
+             INNER JOIN {$this->tablePrefix}product_identifier_lookups l ON l.type = 'manufacturer' AND l.name = i.manufacturer
+             WHERE i.stock_id = " . \db_escape($stockId) . " LIMIT 1";
+
+        $result = \db_query($sql);
+        $row = \db_fetch_assoc($result);
+        if ($row === false || $row === null) {
+            return null;
+        }
+        $value = $row['manufacturer_name'] ?? '';
+        return $value !== '' ? (string)$value : null;
+    }
+
+    /**
      * Maps a modifier list row to the normalized bag shape.
      *
      * @param array $row Raw database row
