@@ -140,6 +140,7 @@ Every ksf FA module follows this layout:
 
 ```
 <module>/
+├── _init/                  config        (FA control file — Version, FA-Version, PHP-Version)
 ├── sql/               <table>.sql  (one file per table; retag/contact-type SQL)
 ├── includes/          *_db.inc     ({table}_db.inc — write_{table}(), get_{table}(), delete_{table}())
 ├── pages/             UI pages
@@ -148,6 +149,33 @@ Every ksf FA module follows this layout:
 ├── composer.json      PSR-4 autoload
 └── ProjectDocs/       Requirements.md, RTM.md, BABOK.md, UML.md
 ```
+
+### `_init/config` — FA control file (mandatory)
+
+FA's `get_control_file()` (`includes/packages.inc:164`) reads `_init/config` via `gzopen()` and extracts the `Version` key. Without this file, `local_extension()` (`admin/inst_module.php:37-43`) stores version `'-'`, and `check_src_ext_version()` (`includes/packages.inc:733`) always rejects `'-'` — producing:
+
+> Package 'X' with version '-' is incompatible with current application version '2.4.3' and cannot be activated.
+
+**Format** (plain text, gzip-readable — write with `gzip -c` or just plain ASCII; `gzopen()` handles both):
+
+```
+Package: ksf_FA_<Module>
+Name: ksf_FA_<Module>
+Description: KSF FrontAccounting Module
+Author: Kevin Fraser <kevin@ksfraser.com>
+Maintenance: Kevin Fraser <kevin@ksfraser.com>
+Homepage: http://ksfraser.com
+Type: extension
+InstallPath: modules/ksf_FA_<Module>
+Filename: ksf_FA_<Module>
+Version: 2.4.0
+FA-Version: 2.4
+PHP-Version: 7.3
+```
+
+**Version rule:** `check_src_ext_version()` compares major.minor (compat_levels=2) against the FA app version. For FA 2.4.3, the module `Version` must have major ≥ 2 and minor ≥ 4 (e.g. `2.4.0`). A `Version` of `1.0.0` would fail (`1 < 2`).
+
+**Cached copy:** FA also caches the version in `company/<n>/installed_extensions.php`. After creating/editing `_init/config`, update the cached `version` there too (or delete+re-add the module via Install/Activate) — FA does not re-read `_init/config` for already-cached entries. Bind mounts are live; no container restart is required.
 
 Each table gets a `{table}_db.inc` gateway exposing `write_{table}()` /
 `get_{table}()` / `delete_{table}()` (Table Gateway pattern).
@@ -191,6 +219,14 @@ Each table gets a `{table}_db.inc` gateway exposing `write_{table}()` /
 - Container deploy: run `composer install --no-dev` (a `require-dev` that pulls
   PHP 8+ transitive deps breaks a PHP 7.x container) — pin
   `config.platform.php` to the container's PHP where needed.
+
+- **Bind mounts are live — no container restart needed.** Files copied into
+  `ksf_Infrastructure/fa_modules/<Module>/` are immediately visible inside the
+  running container at `/var/www/html/modules/<Module>/` (the host bind mount is
+  propagated live). You do NOT need to `podman restart` after deploying a new
+  `_init/config`, `hooks.php`, page, or SQL file — FA re-reads them on the next
+  request/module-list refresh. Restarting is only required for non-mounted
+  changes (e.g. system packages, `php.ini`, container image rebuilds).
 
 ### Dev tree vs deploy tree — three different topologies (verified 2026-10)
 
@@ -987,6 +1023,86 @@ named: it only does `function_exists('hook_invoke_all')`, which detects that FA'
 hook dispatcher is loaded, **not** that `ksf_FA_RBAC` is active. Don't copy it.
 `ksf_FA_Square/pages/export.php:92` is the only working runtime precedent
 (`isset($Hooks[$pkg])` then `hook_invoke($pkg, 'getModuleConstants', ...)`).
+
+### `_init/config` Manifest — Mandatory (verified 2026-12)
+
+Every ksf FA module **must** ship a `_init/config` manifest that FA's
+`get_control_file()` (`includes/packages.inc:164`) can read via `gzopen()`.
+Without it, `local_extension()` (`admin/inst_module.php:37-43`) stores
+version `'-'`, and `check_src_ext_version()` (`includes/packages.inc:733`)
+always rejects `'-'` — producing:
+
+> Package 'X' with version '-' is incompatible with current application version
+> '2.4.3' and cannot be activated.
+
+**Format** (plain text, gzip-readable — write with `gzip -c` or just plain ASCII;
+`gzopen()` handles both):
+
+```
+Package: ksf_FA_<Module>
+Name: ksf_FA_<Module>
+Description: KSF FrontAccounting Module
+Author: Kevin Fraser <kevin@ksfraser.com>
+Maintenance: Kevin Fraser <kevin@ksfraser.com>
+Homepage: http://ksfraser.com
+Type: extension
+InstallPath: modules/ksf_FA_<Module>
+Filename: ksf_FA_<Module>
+Version: 2.4.0
+FA-Version: 2.4
+PHP-Version: 7.3
+```
+
+**Version rule:** `check_src_ext_version()` compares major.minor
+(`compat_levels = 2`) against the FA app version. For FA 2.4.3, the module
+`Version` must have major ≥ 2 and minor ≥ 4 (e.g. `2.4.0`). A `Version` of
+`1.0.0` fails (`1 < 2`). A `Version` of `-` always fails.
+
+**Unit test requirement:** Every module **must** have a `tests/Unit/InitConfigTest.php`
+that verifies:
+1. `_init/config` exists,
+2. It parses (via `gzopen()` or `fopen()` fallback) and has a `Version` key,
+3. The version is not `'-'` and passes `check_src_ext_version()` against the
+   current FA app version (`2.4.3`).
+
+This mirrors `ksf_FA_HRM_TimeTrackingPayrollIntegration/tests/Unit/InitConfigTest.php`
+and `ksf_formbuilder/tests/Unit/InitConfigTest.php`.
+
+**Cached copy:** FA also caches the version in `company/<n>/installed_extensions.php`.
+After creating/editing `_init/config`, update the cached `version` there too
+(or delete+re-add the module via Install/Activate) — FA does not re-read
+`_init/config` for already-cached entries. Bind mounts are live; no container
+restart is required.
+
+### Activate extension return codes and error surfacing (verified 2026-12)
+
+`activate_extension($company, $check_only)` return values are honoured by
+`admin/inst_module.php:206-236`:
+
+| Return value | Meaning | FA behaviour |
+|---|---|---|
+| `true` | Activation succeeded | `active` flag flipped, `write_extensions()` runs |
+| `false` | Activation failed | Warning displayed, `active` flag **not** flipped, `write_extensions()` still runs for other rows |
+| `null` | No change / not applicable | Treated as success, `active` flag not modified |
+
+**How to surface errors:** From `activate_extension($company, false)`:
+- Call `display_warning(_('...'))` with a user-facing message
+- `return false`
+- The warning renders on the activation screen; the summary line reads
+  "Status change for some extensions failed."
+
+**Never** call `end_page(); exit;` or `trigger_error(E_USER_ERROR)` from
+`activate_extension()` — that aborts the whole request with a blank page
+instead of rendering the activation screen with the warning. If SQL/schema
+work fails, use `display_warning()` + `return false` so the admin sees the
+error on the extensions page.
+
+**Idempotent SQL:** One SQL file per table (`0_<table>.sql`), gated by table
+name in `update_databases()`. `db_import()` skips files whose gate table
+already exists, so partially-installed databases can complete remaining
+tables on re-activation. Never use bare `ALTER TABLE ... ADD COLUMN`
+without `IF NOT EXISTS` column-existence checks — a duplicate column error
+kills activation with no visible message.
 
 ### Event-Driven Architecture
 

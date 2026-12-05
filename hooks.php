@@ -12,7 +12,7 @@ define('KSF_SQUARE_MODULE_NAME', 'ksf_FA_Square');
 define('KSF_SQUARE_CAPABILITIES', 'export,import,payments,config');
 
 require_once __DIR__ . '/ComposerDependencies.php';
-\ksfraser\FrontAccounting\Square\Utils\ComposerDependencies::ensure(__DIR__);
+\ksfraser\FrontAccounting\Common\Utils\ComposerDependencies::ensure(__DIR__);
 
 $autoload_path = __DIR__ . '/vendor/autoload.php';
 if (file_exists($autoload_path)) {
@@ -192,7 +192,7 @@ class hooks_ksf_FA_Square extends hooks {
 
     private function ensure_composer_dependencies() {
         $this->sqLog('debug', 'ensure_composer_dependencies ENTRY');
-        \ksfraser\FrontAccounting\Square\Utils\ComposerDependencies::ensure(__DIR__);
+        \ksfraser\FrontAccounting\Common\Utils\ComposerDependencies::ensure(__DIR__);
         $this->sqLog('debug', 'ensure_composer_dependencies EXIT');
     }
 
