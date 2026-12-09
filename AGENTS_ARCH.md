@@ -387,13 +387,13 @@ section_code = ($scode++ << 8) | $extcode;   // per extension, per section
 area_code    = ($acode++ << 8) | $extcode;   // per extension, per area
 ```
 
-So `define('SS_CRM', 114 << 8)` (= 29184) and its areas `SS_CRM | 1 … | 20` are
+So `define('SS_KSF_CRM', 114 << 8)` (= 29184) and its areas `SS_KSF_CRM | 1 … | 20` are
 purely a **declaration order**. At runtime on the ksfii_app pod those became
 section **1205248** and areas **1205348…1205367** in `0_security_roles.areas`
 (`$extid` 18, the CRM's index in the extension registry).
 
 Rules:
-- The **`SA_*` string is the only stable contract.** Never reason about, store,
+- The **`SA_KSF_*` string is the only stable contract.** Never reason about, store,
   log, or compare the integer `SS_*|N`; look up `$security_areas['SA_X'][0]`
   at runtime.
 - **Call `add_access_extensions()` before any `can_access()` /
@@ -1843,3 +1843,20 @@ splits, trait inventory), see the shared ecosystem docs — `MODULE_DIRECTORY.md
 `PACKAGIST.md`, `APP_TAB_ARCHITECTURE.md` — hardlinked into each repo per
 `AGENTS_APPENDIX.md` §Architecture-doc hardlinks. Keep ecosystem *facts* there,
 not here.
+
+## 15. Issue tracker (Mantis) — reference
+
+Legacy ideas/requirements/bugs are archived in MantisBT (for **reference only**,
+not as the active backlog):
+
+- **URL:** https://fhsws002.ksfraser.com/infra/software-devel/mantis/ (LAN: `192.168.1.66`).
+  Login required; credentials live in `AGENTS.local.md` (not committed).
+- **Master cross-reference:** `~/Documents/MANTIS_XREF.md` — maps every Mantis
+  item to its owning module/package repo (curated, per-item).
+- **Per-repo import log:** modules with imported items keep
+  `ProjectDcs/MANTIS-IMPORT.md`; each entry carries a `Source: mantis #NNNNNNN`
+  link. These are historical context — verify against current code, mint formal
+  `BR-/FR-/UT-` docs when promoted, and record supersession.
+- **Direction of flow:** new work is tracked in the owning repo, not Mantis.
+  When importing, the repo doc records `Source: mantis #N`, and a bugnote is
+  added to the Mantis issue recording the destination path.
