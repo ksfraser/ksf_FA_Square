@@ -20,6 +20,10 @@ Square has changed their file format again. They have added
 
 ## Relationships
 
+**Tests:** UAT-SQ-002
+
+**Use Cases:** `ksf_FA_Square/ProjectDcs/UC-SQ-002-support-new-item-type-columns.md`
+
 **Parent:** `ksf_generate_catalogue/ProjectDcs/BR-GC-002-extend-square-export.md` ([#0002348](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2348))
 
 **Children:** _none_

@@ -18,6 +18,10 @@ CAN'T BE BLANK
 
 ## Relationships
 
+**Tests:** UAT-SQ-001
+
+**Use Cases:** `ksf_FA_Square/ProjectDcs/UC-SQ-001-export-square-csv.md`
+
 **Parent:** `ksf_FA_Square/ProjectDcs/BR-SQ-001-square-import-items-csv.md` ([#0002443](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2443))
 
 **Children:** _none_

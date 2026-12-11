@@ -14,6 +14,10 @@ Square can import the product library through xlsx, Google Spreadsheets and csv.
 
 ## Relationships
 
+**Tests:** UAT-SQ-001, UT-SQ-001-001-001
+
+**Use Cases:** `ksf_FA_Square/ProjectDcs/UC-SQ-001-export-square-csv.md`
+
 **Parent:** _none (root requirement)_
 
 **Children:** `ksf_FA_Square/ProjectDcs/FR-SQ-001-001-square-import-items-csv-square-online-item-visibility.md` ([#0002448](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2448)), `ksf_FA_Square/ProjectDcs/FR-SQ-001-002-square-import-items-csv-token.md` ([#0002453](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2453)), `ksf_FA_Square/ProjectDcs/FR-SQ-001-003-square-import-items-csv-item-name.md` ([#0002458](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2458)), `ksf_FA_Square/ProjectDcs/UT-SQ-001-001-001-square-import-items-csv.md` ([#0002463](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2463)), `ksf_FA_Square/ProjectDcs/FR-SQ-001-004-square-import-items-csv-store-locations.md` ([#0002468](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2468)), `ksf_FA_Square/ProjectDcs/FR-SQ-001-005-square-import-items-csv-new-fields-202312.md` ([#0002548](https://fhsws002.ksfraser.com/infra/software-devel/mantis/view.php?id=2548))
