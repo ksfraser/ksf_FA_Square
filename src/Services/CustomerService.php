@@ -190,11 +190,12 @@ class CustomerService implements CustomerServiceInterface
         } catch (ApiException $e) {
             // Log error but don't throw for search failures
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "Error searching for customer by email {$email}: " . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
         

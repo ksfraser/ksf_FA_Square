@@ -503,11 +503,12 @@ class PerformanceOptimizationService
             return file_put_contents($cacheFile, serialize($data)) !== false;
         } catch (\Exception $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "Cache data failed: " . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             return false;
         }
@@ -541,11 +542,12 @@ class PerformanceOptimizationService
             return $data['value'];
         } catch (\Exception $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "Get cached data failed: " . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             return null;
         }
@@ -573,11 +575,12 @@ class PerformanceOptimizationService
             }
         } catch (\Exception $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "Clear expired cache failed: " . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
     }
@@ -994,11 +997,12 @@ class PerformanceOptimizationService
         foreach ($bottlenecks as $bottleneck) {
             // Send alert notification
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "Performance alert: " . $bottleneck['message'],
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
     }

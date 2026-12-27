@@ -355,11 +355,12 @@ class RefundService implements RefundServiceInterface
             // Try to get from associated order or other sources
             // This is a simplified implementation
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "No location ID found in payment, attempting to extract from other sources",
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
         
@@ -405,11 +406,12 @@ class RefundService implements RefundServiceInterface
             ];
         } catch (\Exception $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => "Error getting refund statistics: " . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             return [
                 'error' => $e->getMessage(),
@@ -479,11 +481,12 @@ class RefundService implements RefundServiceInterface
     ): int {
         if (!class_exists('\Ksfraser\StagingDto\StagingRefund')) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'Square: staging-dto StagingRefund unavailable; refund not staged',
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             return 0;
         }
@@ -507,11 +510,12 @@ class RefundService implements RefundServiceInterface
         // fallback could never be the live path anyway.
         if (!function_exists('hook_invoke_first')) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'Square: hook_invoke_first unavailable; refund not staged',
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             return 0;
         }
@@ -525,11 +529,12 @@ class RefundService implements RefundServiceInterface
 
         if (!empty($reply['error'])) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'Square: refund staging rejected: ' . (string)$reply['error'],
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             return 0;
         }

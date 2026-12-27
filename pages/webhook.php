@@ -39,11 +39,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Validation error - bad request
         http_response_code(400);
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => "Webhook validation error: " . $e->getMessage(),
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
         echo 'Validation Error: ' . $e->getMessage();
         
@@ -51,11 +52,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Processing error - internal server error
         http_response_code(500);
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => "Webhook processing error: " . $e->getMessage(),
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
         echo 'Processing Error: ' . $e->getMessage();
         
@@ -63,11 +65,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Generic error
         http_response_code(500);
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => "Webhook error: " . $e->getMessage(),
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
         echo 'Error: ' . $e->getMessage();
     }

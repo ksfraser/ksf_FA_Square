@@ -67,12 +67,13 @@ if (!defined($ksfModuleComposerDepsSentinel) && !$ksfModuleComposerDepsWasDeclar
             exec('composer install --no-dev --no-interaction --prefer-dist 2>&1', $output, $returnCode);
             if ($returnCode !== 0) {
                 if (function_exists('hook_invoke_all')) {
-                    hook_invoke_all('ksf_log', [
+                    $payload = [
                         'module' => 'ksf_FA_Square',
                         'level' => 'error',
                         'message' => 'composer install failed',
                         'context' => ['output' => implode("\n", $output)],
-                    ]);
+                    ];
+                    hook_invoke_all('ksf_log', $payload);
                 }
             }
 

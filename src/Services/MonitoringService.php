@@ -1047,11 +1047,12 @@ class MonitoringService
     {
         // This would be implemented with actual alert notification system
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => "Alert triggered: " . json_encode($alert),
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
     }
 

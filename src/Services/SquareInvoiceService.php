@@ -270,11 +270,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
         }
 
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => 'ksf_FA_Square: Updating Square Invoice ' . $squareInvoiceId . ', Order ' . $squareOrderId . ', Version ' . $version,
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
 
         // Build updated invoice
@@ -325,11 +326,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
         $updateOrderRequest->setIdempotencyKey('fa-order-update-' . $faInvoiceNo . '-' . time());
 
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => 'ksf_FA_Square: Calling Square UpdateOrder for order ' . $squareOrderId . ', invoice ' . $squareInvoiceId,
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
 
         $orderResp = $this->client->getOrdersApi()->updateOrder(
@@ -346,11 +348,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
                 }
             }
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'ksf_FA_Square: Square Order update failed for order ' . ($existing['square_order_id'] ?? 'MISSING') . ': ' . $errMsg,
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
             throw new \RuntimeException($errMsg);
         }
@@ -597,11 +600,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
         }
 
         if (function_exists('hook_invoke_all')) {
-            hook_invoke_all('ksf_log', [
+            $payload = [
                 'module' => 'ksf_FA_Square',
                 'level' => 'error',
                 'message' => 'ksf_FA_Square: Failed to resolve/create Square customer for debtor #' . $debtorNo,
-            ]);
+            ];
+            hook_invoke_all('ksf_log', $payload);
         }
         return null;
     }
@@ -639,11 +643,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
             }
         } catch (\Throwable $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'ksf_FA_Square: Square customer search failed: ' . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
 
@@ -683,11 +688,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
             $this->client->getCustomersApi()->updateCustomer($squareCustomerId, $updateRequest);
         } catch (\Throwable $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'ksf_FA_Square: Failed to update Square customer email: ' . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
     }
@@ -841,11 +847,12 @@ class SquareInvoiceService implements SquareInvoiceServiceInterface
             }
         } catch (\Throwable $e) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => 'ksf_FA_Square',
                     'level' => 'error',
                     'message' => 'ksf_FA_Square: Failed to create Square customer: ' . $e->getMessage(),
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
 
