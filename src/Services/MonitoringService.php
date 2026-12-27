@@ -1046,7 +1046,13 @@ class MonitoringService
     private function sendAlertNotification(array $alert): void
     {
         // This would be implemented with actual alert notification system
-        error_log("Alert triggered: " . json_encode($alert));
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', [
+                'module' => 'ksf_FA_Square',
+                'level' => 'error',
+                'message' => "Alert triggered: " . json_encode($alert),
+            ]);
+        }
     }
 
     private function generateSummary(array $metrics, array $alerts): array

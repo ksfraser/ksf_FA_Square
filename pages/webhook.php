@@ -38,19 +38,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (\ksfraser\FrontAccounting\Square\Exceptions\WebhookValidationException $e) {
         // Validation error - bad request
         http_response_code(400);
-        error_log("Webhook validation error: " . $e->getMessage());
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', [
+                'module' => 'ksf_FA_Square',
+                'level' => 'error',
+                'message' => "Webhook validation error: " . $e->getMessage(),
+            ]);
+        }
         echo 'Validation Error: ' . $e->getMessage();
         
     } catch (\ksfraser\FrontAccounting\Square\Exceptions\WebhookCreationException $e) {
         // Processing error - internal server error
         http_response_code(500);
-        error_log("Webhook processing error: " . $e->getMessage());
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', [
+                'module' => 'ksf_FA_Square',
+                'level' => 'error',
+                'message' => "Webhook processing error: " . $e->getMessage(),
+            ]);
+        }
         echo 'Processing Error: ' . $e->getMessage();
         
     } catch (\Exception $e) {
         // Generic error
         http_response_code(500);
-        error_log("Webhook error: " . $e->getMessage());
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', [
+                'module' => 'ksf_FA_Square',
+                'level' => 'error',
+                'message' => "Webhook error: " . $e->getMessage(),
+            ]);
+        }
         echo 'Error: ' . $e->getMessage();
     }
 } else {

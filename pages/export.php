@@ -580,7 +580,13 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
         $error = _("Error: ") . $e->getMessage();
     } catch (Throwable $e) {
         $error = _("Error: ") . $e->getMessage() . " (" . get_class($e) . ")";
-        error_log("Square export error: " . $e->getMessage() . "\n" . $e->getTraceAsString());
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', [
+                'module' => 'ksf_FA_Square',
+                'level' => 'error',
+                'message' => "Square export error: " . $e->getMessage() . "\n" . $e->getTraceAsString(),
+            ]);
+        }
     }
 }
 start_form(true);

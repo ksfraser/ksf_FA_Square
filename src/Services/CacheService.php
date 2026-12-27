@@ -63,7 +63,13 @@ class CacheService
             return null;
         } catch (\Exception $e) {
             // Log error and return null
-            error_log("Cache get error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache get error: " . $e->getMessage(),
+                ]);
+            }
             return null;
         }
     }
@@ -95,7 +101,13 @@ class CacheService
             return true;
         } catch (\Exception $e) {
             // Log error but continue
-            error_log("Cache set error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache set error: " . $e->getMessage(),
+                ]);
+            }
             return false;
         }
     }
@@ -126,7 +138,13 @@ class CacheService
             return true;
         } catch (\Exception $e) {
             // Log error but continue
-            error_log("Cache delete error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache delete error: " . $e->getMessage(),
+                ]);
+            }
             return false;
         }
     }
@@ -163,7 +181,13 @@ class CacheService
             return false;
         } catch (\Exception $e) {
             // Log error and return false
-            error_log("Cache exists error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache exists error: " . $e->getMessage(),
+                ]);
+            }
             return false;
         }
     }
@@ -192,7 +216,13 @@ class CacheService
             return true;
         } catch (\Exception $e) {
             // Log error but continue
-            error_log("Cache clear error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache clear error: " . $e->getMessage(),
+                ]);
+            }
             return false;
         }
     }
@@ -296,7 +326,13 @@ class CacheService
             return $increment;
         } catch (\Exception $e) {
             // Log error and return increment value
-            error_log("Cache increment error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache increment error: " . $e->getMessage(),
+                ]);
+            }
             return $increment;
         }
     }
@@ -335,7 +371,13 @@ class CacheService
             return 0;
         } catch (\Exception $e) {
             // Log error and return 0
-            error_log("Cache decrement error: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Cache decrement error: " . $e->getMessage(),
+                ]);
+            }
             return 0;
         }
     }

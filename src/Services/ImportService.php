@@ -850,9 +850,15 @@ class ImportService
         try {
             return $this->paymentService->recordImportedPayment($squarePayment, $debtorNo);
         } catch (\Exception $e) {
-            error_log('KSF Square: payment record failed for '
-                . ($squarePayment['id'] ?? 'unknown')
-                . ': ' . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => 'KSF Square: payment record failed for '
+                        . ($squarePayment['id'] ?? 'unknown')
+                        . ': ' . $e->getMessage(),
+                ]);
+            }
             return null;
         }
     }

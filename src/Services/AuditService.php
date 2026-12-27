@@ -62,7 +62,13 @@ class AuditService
             
             return true;
         } catch (\Exception $e) {
-            error_log("Audit logging failed: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Audit logging failed: " . $e->getMessage(),
+                ]);
+            }
             return false;
         }
     }

@@ -317,7 +317,13 @@ class WebhookService implements WebhookServiceInterface
                 break;
             default:
                 // Log unknown event type but don't fail
-                error_log("Unknown webhook event type: " . $eventType);
+                if (function_exists('hook_invoke_all')) {
+                    hook_invoke_all('ksf_log', [
+                        'module' => 'ksf_FA_Square',
+                        'level' => 'error',
+                        'message' => "Unknown webhook event type: " . $eventType,
+                    ]);
+                }
                 break;
         }
 
@@ -425,7 +431,13 @@ class WebhookService implements WebhookServiceInterface
             }
         } catch (ApiException $e) {
             // If we can't get locations, return empty array
-            error_log("Error getting locations for webhook: " . $e->getMessage());
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Error getting locations for webhook: " . $e->getMessage(),
+                ]);
+            }
         }
         
         return [];
@@ -447,7 +459,13 @@ class WebhookService implements WebhookServiceInterface
         if ($paymentId) {
             // This would trigger the import service to process the new payment
             // For now, we'll just log it
-            error_log("Payment created event received: " . $paymentId);
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Payment created event received: " . $paymentId,
+                ]);
+            }
         }
     }
 
@@ -464,7 +482,13 @@ class WebhookService implements WebhookServiceInterface
         $orderId = $eventData['data']['order']['id'] ?? null;
         
         if ($orderId) {
-            error_log("Order created event received: " . $orderId);
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Order created event received: " . $orderId,
+                ]);
+            }
         }
     }
 
@@ -481,7 +505,13 @@ class WebhookService implements WebhookServiceInterface
         $customerId = $eventData['data']['customer']['id'] ?? null;
         
         if ($customerId) {
-            error_log("Customer created event received: " . $customerId);
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Customer created event received: " . $customerId,
+                ]);
+            }
         }
     }
 
@@ -498,7 +528,13 @@ class WebhookService implements WebhookServiceInterface
         $customerId = $eventData['data']['customer']['id'] ?? null;
         
         if ($customerId) {
-            error_log("Customer updated event received: " . $customerId);
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => 'ksf_FA_Square',
+                    'level' => 'error',
+                    'message' => "Customer updated event received: " . $customerId,
+                ]);
+            }
         }
     }
 
