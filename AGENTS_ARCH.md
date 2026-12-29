@@ -214,6 +214,7 @@ Each table gets a `{table}_db.inc` gateway exposing `write_{table}()` /
   `~/ksf_Infrastructure/fa_modules/<Module>` is a **deployment bind copy only** —
   never create/edit/commit code there.
 - Flow: develop → test → `php -l` → commit/branch → push → merge → deploy.
+- **Commit/push often** (after each coherent working increment). If shared docs (`AGENTS.md` / `AGENTS_ARCH.md`, hardlinked across repos) have changed, commit/push those doc changes first, then commit/push the code changes you are working on.
 - Deploy at the bind point: `git stash -u && git pull origin <branch> && git stash pop`,
   then re-run architecture-doc hardlinks (`ln -f`) if they were clobbered.
 - Container deploy: run `composer install --no-dev` (a `require-dev` that pulls
@@ -365,7 +366,129 @@ The guard is **namespace-scoped** (sentinel constant derived from `__NAMESPACE__
 - The package's own `ksf_FA_Common/src/Utils/ComposerDependencies.php` (in the
   `Common\Utils` namespace) uses the identical guard and may also be loaded; it
   additionally defines the legacy constant for backward compatibility with older
-  copies. Do NOT copy that file into a module — copy the `.template.php`.
+   copies. Do NOT copy that file into a module — copy the `.template.php`.
+
+### ComposerDependencies gotchas — ksf_FA_Amortization activation failure (verified 2026-12)
+
+`ksf_FA_Amortization` activation failed hard with `Class 'references' not found`
+at `includes/session.inc:469`. Root cause: three issues in `hooks.php` /
+`ComposerDependencies.php`, each violating the Calendar / Lead pattern:
+
+**1. Namespace case must match `composer.json` PSR-4.**
+`ComposerDependencies.php` declared `namespace Ksfraser\FrontAccounting\Amortization\Utils`
+(capital `K`). All working modules (Calendar, Lead, ProductAttributes) use
+lowercase `ksfraser\...`, matching the `psr-4` map in `composer.json`. The
+`hooks.php` static call must use the same case:
+`\ksfraser\FrontAccounting\Amortization\Utils\ComposerDependencies::ensure(...)`.
+
+**2. Restore working directory after `exec('composer install ...')`.**
+`ComposerDependencies::ensure()` runs `chdir($moduleDir)` but did not restore
+the previous cwd afterward. Calendar's copy saves `$cwd = getcwd()` and
+`chdir($cwd)` after `exec`. Without restoration, FA's subsequent include chain
+(`session.inc` → `main.inc` → native `references_inc`) resolves relative paths
+from the wrong directory, breaking native class loading (`references` class not
+found at `session.inc:469`).
+
+**3. Define `SS_` before any autoloader registration in `hooks.php`.**
+`hooks.php` is included inside FA's `session.inc` (line 392-393), *before*
+`main.inc` loads native FA classes like `references` (line 456) and before
+`$Refs = new references()` (line 469). `SS_ksf_FA_Amortization` must be the
+first executable statement (line 4), before `require_once ComposerDependencies.php`
+and any `vendor/autoload.php`. Individual responders lazy-load vendor with their
+own file-exists checks — the top level must not register Composer's autoloader.
+
+All three fixes are required together; fixing only one leaves the activation
+fatal intact.
+
+**4. Pass security-area STRING to `add_rapp_function()` / `add_lapp_function()` (verified 2026-12).**
+`add_rapp_function($level, $label, $link, $access, $category)` stores `$access`
+in `app_function->access`. When rendering the menu, `can_access_page()` calls
+`can_access()` (`includes/current_user.inc:192`) which does
+`$code = $security_areas[$sec_area][0]`. `$security_areas` is keyed by **string
+names** like `'SA_AMORTIZATION_VIEW'` (set by `add_access_extensions()` at
+`includes/access_levels.inc:305-317`), **not** by integer values. Passing the
+compile-time integer constant `SA_AMORTIZATION_VIEW` (= 51713) causes
+`$security_areas[51713]` to be null → `$code` is falsy → `can_access()` always
+returns false → menu item greyed out regardless of role grants.
+
+**Always pass a quoted string:**
+`$app->add_rapp_function(3, _("Loans"), $base . '?view=loans', 'SA_AMORTIZATION_VIEW', MENU_GL);`
+
+**Never pass an integer constant:**
+`$app->add_rapp_function(3, _("Loans"), $base . '?view=loans', SA_AMORTIZATION_VIEW, MENU_GL);  // WRONG — always denied`
+
+This affected 10 modules (39 call sites): ksf_FA_Marketing, ksf_FA_MeetingBooking,
+ksf_FA_ImportMarketplace, ksf_FA_Upc2Item, ksf_FA_OrgChart, ksf_FA_Documents,
+ksf_FA_Coupons, ksf_FA_SupportTickets, ksf_FA_SuggestedPurchaseOrder,
+ksf_FA_ImportStagingProcessing. Fixed in ksf_FA_Amortization and
+ksf_FA_Investments (both now pass quoted strings).
+
+## 8. Module Deployment — FA Container Bind Point
+
+### Module lifecycle
+
+1. **Develop** in `~/Documents/ksf_FA_<Module>/` (the dev tree).
+2. **Commit** and **push** to `origin/main`.
+3. **Deploy** by copying changed files to `~/Documents/ksf_Infrastructure/fa_modules/ksf_FA_<Module>/` (the bind point). FA mounts this directory live into the container at `/var/www/html/modules/ksf_FA_<Module>/`.
+4. **Restart** the FA container (or restart PHP-FPM inside it) so PHP-FPM clears its opcode cache and picks up new/changed files.
+
+### Composer dependencies — Packagist only
+
+`composer.json` **must not** use `path` repositories. All dependencies must be
+Packagist packages listed in `require`:
+
+```json
+"require": {
+    "ksfraser/ksf-amortization": "^1.0",
+    "ksfraser/ksf-fa-common": "^1.0",
+    "ksfraser/html": "^1.0",
+    "ksfraser/exceptions": "^1.3"
+}
+```
+
+Remove any `"repositories": [{ "type": "path", ... }]` blocks. Path repos create
+symlinks in `vendor/` that break when the bind point is mounted into the container.
+
+### Deploy checklist
+
+- [ ] `composer.json` — no `path` repositories, Packagist package names only
+- [ ] `hooks.php` — `SS_<MODULE>` defined first (line 4), before any `require_once` or autoloader
+- [ ] `hooks.php` — `add_rapp_function()`/`add_lapp_function()` 4th arg is a **string** (`'SA_<MODULE>_VIEW'`), not an integer constant
+- [ ] `hooks.php` — `ComposerDependencies::ensure()` uses lowercase `ksfraser\...` namespace, matches `composer.json` PSR-4
+- [ ] `index.php` — Composer autoloader loaded **before** `new FrontController(...)`, since `hooks.php` (which registers the autoloader) loads inside `session.inc` after class instantiation
+- [ ] `vendor/` — present in bind point (composer install run on host, not in container)
+- [ ] `_init/config` — gzip-compressed, `Version: 2.4.X` with major.minor >= FA version (2.4)
+- [ ] Container restarted after deploy (bind mounts are live but PHP-FPM opcache is not)
+
+### Version tagging
+
+Tag releases with SemVer:
+
+```bash
+git tag -a v1.1.8 -m "ksf_FA_Amortization v1.1.8"
+git push origin v1.1.8
+```
+
+Then deploy: copy changed files to bind point, restart container.
+
+### Verification — verify the instance did not break
+
+After any deploy, verify a native FA page still loads (not just the new module):
+
+```bash
+curl -s -o /dev/null -w "%{http_code}" http://192.168.1.88:8090/index.php
+```
+
+Expect `200`. If it returns `500` or redirects unexpectedly, the deploy broke core FA — roll back immediately.
+
+Then verify the module page:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}" -c /tmp/fa_cookies.txt -b /tmp/fa_cookies.txt -d "user_name_entry_field=admin&password=admin&company_login_name=ksf_fa&SubmitUser=Login" http://192.168.1.88:8090/
+curl -s -o /dev/null -w "%{http_code}" -c /tmp/fa_cookies.txt -b /tmp/fa_cookies.txt "http://192.168.1.88:8090/modules/ksf_FA_Amortization/index.php?view=loans"
+```
+
+Expect `200` on both. `500` means a PHP fatal (usually missing vendor autoloader or missing ComposerDependencies namespace match).
 
 ## 8. FA module naming / security constants
 
