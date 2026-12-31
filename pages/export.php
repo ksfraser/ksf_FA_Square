@@ -287,7 +287,9 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
 
         display_notification(_("Fetching existing Square catalog items..."));
         $existingSquareItems = [];
+        $existingSquareItemsById = [];
         foreach ($exporter->listAllItems() as $obj) {
+            $existingSquareItemsById[$obj->getId()] = $obj;
             $itemData = $obj->getItemData();
             if ($itemData !== null) {
                 $variations = $itemData->getVariations();
@@ -363,11 +365,13 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
                 $exportRequest->getCurrency(),
                 $exportRequest->getSalesType()
             );
-            $priceResult = SquarePrice::enforceValid($myPrice, $stockId);
-            $priceCents = $priceResult['cents'];
-            
-            if ($priceResult['warning'] !== null) {
-                display_notification(_("  ") . $priceResult['warning']);
+            $squarePrice = SquarePrice::fromDollars((float)$myPrice);
+            $priceCents = $squarePrice->getCents();
+            if ($squarePrice->wasTransformed()) {
+                $warn = $squarePrice->getWarningMessage($stockId);
+                if ($warn !== null) {
+                    display_notification(_("  ") . $warn);
+                }
             }
 
             $catName = $item['cat_description'] ?? 'General';
@@ -398,7 +402,37 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
                 }
             }
 
-            $existingItem = $existingSquareItems[$sku] ?? $existingSquareItems[$stockId] ?? null;
+            $tokenRow = $squareTokenDao->getTokenByStockId($stockId);
+            $existingItem = null;
+            if ($tokenRow && !empty($tokenRow['square_catalog_object_id'])) {
+                $existingItem = $existingSquareItemsById[$tokenRow['square_catalog_object_id']] ?? null;
+            }
+            if ($existingItem === null) {
+                $existingItem = $existingSquareItems[$sku] ?? $existingSquareItems[$stockId] ?? null;
+            }
+
+            // Preflight: detect duplicate variations (common CSV-import mess) so we can clean up.
+            $extraVariationIds = [];
+            $mappedVariationId = $tokenRow['square_variation_id'] ?? null;
+            if ($existingItem !== null) {
+                $ed = $existingItem->getItemData();
+                $vars = ($ed !== null && $ed->getVariations() !== null) ? $ed->getVariations() : [];
+                if (count($vars) > 1) {
+                    // Keep mapped variation if present, else keep first; delete the rest when cleanup requested.
+                    $keepId = $mappedVariationId;
+                    if (empty($keepId)) { $keepId = $vars[0]->getId(); }
+                    foreach ($vars as $v) {
+                        if ($v->getId() !== $keepId) { $extraVariationIds[] = $v->getId(); }
+                    }
+                    display_notification(_("  WARNING: ") . count($vars) . _(" variations found on Square item; extra price/variation objects detected."));
+                }
+            }
+            $doCleanup = isset($_POST['cleanup_extra_variations']) && $_POST['cleanup_extra_variations'] == '1';
+            if ($doCleanup && !empty($extraVariationIds)) {
+                display_notification(_("  Cleaning up ") . count($extraVariationIds) . _(" extra variation(s)..."));
+                try { $exporter->batchDeleteCatalogObjects($extraVariationIds); }
+                catch (Exception $e) { display_error(_("  Cleanup failed: ") . $e->getMessage()); $errors[] = $stockId . ': cleanup - ' . $e->getMessage(); }
+            }
 
             if ($existingItem !== null) {
                 if ($existingItem->getPresentAtAllLocations() && $locationId !== '0') {
@@ -467,12 +501,19 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
                     }
                 }
                 
+                $imageIds = null;
+                $itemDataSaved = $catalogObject->getItemData();
+                if ($itemDataSaved !== null && method_exists($itemDataSaved, 'getImageIds') && $itemDataSaved->getImageIds() !== null) {
+                    $imageIds = implode(',', $itemDataSaved->getImageIds());
+                }
                 $squareTokenDao->upsertToken(
                     $stockId,
                     $sku,
                     $catalogObject->getId(),
                     $variationId,
-                    $faLastUpdated
+                    $faLastUpdated,
+                    $priceCents,
+                    $imageIds
                 );
 
                 if ($hasMappings) {
@@ -526,16 +567,43 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
                     $imageDir = company_path() . '/images/';
                     $imageDir = rtrim($imageDir, '/');
                     $sqId = $catalogObject->getId();
+                    $existingImageIds = [];
+                    $itemDataNow = $catalogObject->getItemData();
+                    if ($itemDataNow !== null && method_exists($itemDataNow, 'getImageIds') && $itemDataNow->getImageIds() !== null) {
+                        $existingImageIds = $itemDataNow->getImageIds();
+                    }
 
-                    display_notification(_("  Uploading images..."));
-                    $exporter->uploadImage($sqId, $stockId, $item['description'], $imageDir, 0, true);
-                    display_notification(_("  Primary image uploaded"));
+                    // Collect local images: stock_id.jpg then stock_id-1.jpg ... no hard cap (Square allows multiple).
+                    $imageFiles = [];
+                    $primary = $imageDir . '/' . $stockId . '.jpg';
+                    if (file_exists($primary)) { $imageFiles[] = ['path' => $primary, 'primary' => true, 'idx' => 0]; }
+                    $idx = 1;
+                    while (true) {
+                        $p = $imageDir . '/' . $stockId . '-' . $idx . '.jpg';
+                        if (!file_exists($p)) { break; }
+                        $imageFiles[] = ['path' => $p, 'primary' => false, 'idx' => $idx];
+                        $idx++;
+                        if ($idx > 50) { break; } // safety cap only
+                    }
 
-                    for ($idx = 1; $idx <= 10; $idx++) {
-                        if (!$exporter->uploadImage($sqId, $stockId, $item['description'], $imageDir, $idx)) {
-                            break;
+                    if (empty($imageFiles)) {
+                        display_notification(_("  No local images found for ") . $stockId);
+                    } else {
+                        // Avoid duplicate accumulation: if Square already has images for this item, skip re-upload unless forced.
+                        $forceReupload = isset($_POST['force_image_reupload']) && $_POST['force_image_reupload'] == '1';
+                        if (!empty($existingImageIds) && !$forceReupload) {
+                            display_notification(_("  Images already exist on Square (") . count($existingImageIds) . _("); skipping upload. Use force reupload to replace."));
+                        } else {
+                            if (!empty($existingImageIds) && $forceReupload) {
+                                display_notification(_("  Removing existing Square images before reupload..."));
+                                try { $exporter->batchDeleteCatalogObjects($existingImageIds); } catch (Exception $e) { display_error(_("  Failed to delete old images: ") . $e->getMessage()); }
+                            }
+                            display_notification(_("  Uploading ") . count($imageFiles) . _(" image(s)..."));
+                            foreach ($imageFiles as $img) {
+                                $ok = $exporter->uploadImage($sqId, $stockId, $item['description'], $imageDir, (int)$img['idx'], (bool)$img['primary']);
+                                display_notification(($ok ? _("  Uploaded image ") : _("  Missing/failed image ")) . ($img['idx'] === 0 ? _('primary') : (string)$img['idx']));
+                            }
                         }
-                        display_notification(_("  Additional image ") . $idx . _(" uploaded"));
                     }
                 }
             } catch (SquareException $e) {
@@ -570,9 +638,23 @@ if (isset($_POST['action']) && $_POST['action'] == 'i_export') {
             }
         }
 
+        // Missing-photo report (local images expected by stock_id naming convention)
+        $missingPhotos = [];
+        $imgDir = rtrim(company_path() . '/images/', '/');
+        $itemsResult2 = $stockMasterDao->getItemsForExport(
+            $exportRequest->getCategoryId(), $exportRequest->getStockLike(), $exportRequest->shouldExcludeInactive(),
+            false, $ksfGenPrefs, $ksfGenCatalogueInstalled, false, false, $env
+        );
+        while ($it2 = db_fetch_assoc($itemsResult2)) {
+            if ($it2 === false) break;
+            $sid = $it2['stock_id'];
+            if (!file_exists($imgDir . '/' . $sid . '.jpg')) { $missingPhotos[] = $sid; }
+        }
         $msg = _("Export complete. Exported: ") . $exported . _(", Skipped: ") . $skipped . _(", Deleted: ") . $deleted;
-        if (count($errors) > 0) {
-            $msg .= _(", Errors: ") . count($errors);
+        if (count($errors) > 0) { $msg .= _(", Errors: ") . count($errors); }
+        if (count($missingPhotos) > 0) {
+            $msg .= _(", Missing photos: ") . count($missingPhotos);
+            display_notification(_("Items missing primary photo ({$imgDir}/{stock_id}.jpg): ") . implode(', ', array_slice($missingPhotos, 0, 200)) . (count($missingPhotos) > 200 ? ' ...' : ''));
         }
     } catch (ApiException $e) {
         $error = _("API Error: ") . $e->getMessage();
@@ -630,6 +712,8 @@ yesno_list_row(_("Send Inactive Items:"), 'send_inactive', null);
 yesno_list_row(_("Full Sync (ignore existing mappings):"), 'full_sync', null);
 yesno_list_row(_("Only New Items (not yet exported):"), 'only_new', null);
 yesno_list_row(_("Only Changed Items (since last export):"), 'only_changed', null);
+yesno_list_row(_("Force image reupload (delete existing Square images):"), 'force_image_reupload', null);
+yesno_list_row(_("Cleanup extra Square variations (keeps mapped/first):"), 'cleanup_extra_variations', null);
 
 end_table(1);
 

@@ -53,6 +53,8 @@ class SquareTokenDAO
                 square_variation_id VARCHAR(255) NULL,
                 environment VARCHAR(20) NOT NULL DEFAULT 'sandbox',
                 fa_last_updated DATETIME NULL,
+                last_price_cents INT NULL,
+                square_image_ids TEXT NULL,
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL,
                 UNIQUE KEY idx_stock_id_env (stock_id, environment),
@@ -92,6 +94,15 @@ class SquareTokenDAO
                 \db_query("ALTER TABLE {$tableName} MODIFY COLUMN square_variation_id VARCHAR(255) NULL");
             }
         }
+
+        $checkPrice = \db_query("SHOW COLUMNS FROM {$tableName} LIKE 'last_price_cents'");
+        if (\db_num_rows($checkPrice) == 0) {
+            \db_query("ALTER TABLE {$tableName} ADD COLUMN last_price_cents INT NULL");
+        }
+        $checkImgs = \db_query("SHOW COLUMNS FROM {$tableName} LIKE 'square_image_ids'");
+        if (\db_num_rows($checkImgs) == 0) {
+            \db_query("ALTER TABLE {$tableName} ADD COLUMN square_image_ids TEXT NULL");
+        }
     }
 
     /**
@@ -113,21 +124,27 @@ class SquareTokenDAO
         string $sku,
         string $squareCatalogObjectId,
         $squareVariationId = null,
-        $faLastUpdated = null
+        $faLastUpdated = null,
+        $lastPriceCents = null,
+        $squareImageIds = null
     ): void {
         $tableName = $this->tablePrefix . '0_square_tokens';
         
-        $sql = "INSERT INTO {$tableName} (stock_id, sku, square_catalog_object_id, square_variation_id, environment, fa_last_updated, created_at, updated_at) VALUES (" .
+        $sql = "INSERT INTO {$tableName} (stock_id, sku, square_catalog_object_id, square_variation_id, environment, fa_last_updated, last_price_cents, square_image_ids, created_at, updated_at) VALUES (" .
             \db_escape($stockId) . ", " .
             \db_escape($sku) . ", " .
             \db_escape($squareCatalogObjectId) . ", " .
             ($squareVariationId !== null ? \db_escape($squareVariationId) : "NULL") . ", " .
             \db_escape($this->environment) . ", " .
-            ($faLastUpdated !== null ? \db_escape($faLastUpdated) : "NULL") . ", NOW(), NOW()) " .
+            ($faLastUpdated !== null ? \db_escape($faLastUpdated) : "NULL") . ", " .
+            ($lastPriceCents !== null ? (int)$lastPriceCents : "NULL") . ", " .
+            ($squareImageIds !== null ? \db_escape($squareImageIds) : "NULL") . ", NOW(), NOW()) " .
             "ON DUPLICATE KEY UPDATE " .
             "square_catalog_object_id = VALUES(square_catalog_object_id), " .
             "square_variation_id = VALUES(square_variation_id), " .
             "fa_last_updated = VALUES(fa_last_updated), " .
+            "last_price_cents = " . ($lastPriceCents !== null ? (int)$lastPriceCents : "last_price_cents") . ", " .
+            "square_image_ids = " . ($squareImageIds !== null ? \db_escape($squareImageIds) : "square_image_ids") . ", " .
             "updated_at = NOW()";
         
         if (!\db_query($sql)) {

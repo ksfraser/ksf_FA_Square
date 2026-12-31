@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS `0_square_tokens` (
     `square_variation_id` VARCHAR(255) NULL,
     `environment` VARCHAR(20) NOT NULL DEFAULT 'sandbox',
     `fa_last_updated` DATETIME NULL,
+    `last_price_cents` INT NULL,
+    `square_image_ids` TEXT NULL,
     `created_at` DATETIME NOT NULL,
     `updated_at` DATETIME NOT NULL,
     PRIMARY KEY (`id`),

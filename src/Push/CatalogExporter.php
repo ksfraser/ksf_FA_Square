@@ -401,6 +401,48 @@ class CatalogExporter implements CatalogExporterInterface
     }
 
     /**
+     * Batch delete catalog objects (used for cleanup of duplicate variations/images).
+     *
+     * @param string[] $objectIds
+     * @return void
+     * @BABOK Related: FR-SQ-003-002
+     */
+
+    public function batchDeleteCatalogObjects(array $objectIds): void
+    {
+        $ids = array_values(array_filter(array_map('strval', $objectIds)));
+        if (empty($ids)) {
+            return;
+        }
+        try {
+            $request = new \Square\Models\BatchDeleteCatalogObjectsRequest($ids);
+            $response = $this->client->getCatalogApi()->batchDeleteCatalogObjects($request);
+            if (!$response->isSuccess()) {
+                throw SquareException::apiError('batchDeleteCatalogObjects', 'Failed to batch delete catalog objects', $response->getErrors());
+            }
+        } catch (ApiException $e) {
+            throw SquareException::apiError('batchDeleteCatalogObjects', $e->getMessage());
+        }
+    }
+
+    /**
+     * Retrieve a catalog object by ID.
+     */
+    public function retrieveCatalogObject(string $objectId): ?CatalogObject
+    {
+        try {
+            $response = $this->client->getCatalogApi()->retrieveCatalogObject($objectId, true);
+            if (!$response->isSuccess()) {
+                return null;
+            }
+            $result = $response->getResult();
+            return $result !== null ? $result->getObject() : null;
+        } catch (ApiException $e) {
+            return null;
+        }
+    }
+
+    /**
      * @BABOK Related: NFR-ISU-007
      */
     public function searchProductBySku(string $sku): ?CatalogObject
@@ -571,6 +613,9 @@ class CatalogExporter implements CatalogExporterInterface
         }
         $taxName = $this->sanitizeUtf8($taxName);
 
+        // Always build a single ITEM_VARIATION. Square ITEM objects require
+        // variations; omitting them breaks the upsert. FA_ProductAttributes only
+        // enriches the variation/item with extra attributes.
         $variationData = new CatalogItemVariation();
         $variationData->setName($name);
         $variationData->setSku($sku);
@@ -603,56 +648,26 @@ class CatalogExporter implements CatalogExporterInterface
             $item->setCategoryId($categoryId);
         }
 
-        // Only build Square variations when FA_ProductAttributes is active.
-        // When FA_PA is inactive, every item is pushed as a simple item
-        // (no variation wrapper, no attribute-derived variation data).
-        if ($this->isProductAttributesActive()) {
-            $variationData = new CatalogItemVariation();
-            $variationData->setName($name);
-            $variationData->setSku($sku);
-            $variationData->setPricingType('FIXED_PRICING');
-            $variationData->setPriceMoney(new Money());
-            $variationData->getPriceMoney()->setAmount($priceCents);
-            $variationData->getPriceMoney()->setCurrency($currency);
-            $variationData->setTrackInventory(true);
-
-            $measurementUnitId = isset($attributes['measurement_unit_id']) ? (string)$attributes['measurement_unit_id'] : '';
-            if ($measurementUnitId !== '') {
-                $variationData->setMeasurementUnitId($measurementUnitId);
+        $fulfillment = isset($attributes['fulfillment']) && is_array($attributes['fulfillment']) ? $attributes['fulfillment'] : [];
+        if (count($fulfillment) > 0) {
+            $productType = (string)($fulfillment['product_type'] ?? 'REGULAR');
+            $isService = $productType === 'SERVICE';
+            $item->setProductType($isService ? 'APPOINTMENTS_SERVICE' : 'REGULAR');
+            if ($isService && !empty($fulfillment['service_duration_minutes'])) {
+                $variationData->setServiceDuration((int)$fulfillment['service_duration_minutes'] * 60);
             }
-
-            $upc = isset($attributes['upc']) ? (string)$attributes['upc'] : '';
-            if ($upc !== '') {
-                $variationData->setUpc($upc);
+            if (array_key_exists('available_for_booking', $fulfillment)) {
+                $variationData->setAvailableForBooking((bool)$fulfillment['available_for_booking']);
             }
-
-            $variationObject = new CatalogObject('ITEM_VARIATION', $existingVariationId ?? ('#' . $sku . '_var'));
-            $variationObject->setItemVariationData($variationData);
-            if ($existingVariationVersion !== null) {
-                $variationObject->setVersion($existingVariationVersion);
+            if (array_key_exists('sellable', $fulfillment)) {
+                $variationData->setSellable((bool)$fulfillment['sellable']);
             }
-
-            $fulfillment = isset($attributes['fulfillment']) && is_array($attributes['fulfillment']) ? $attributes['fulfillment'] : [];
-            if (count($fulfillment) > 0) {
-                $productType = (string)($fulfillment['product_type'] ?? 'REGULAR');
-                $isService = $productType === 'SERVICE';
-                $item->setProductType($isService ? 'APPOINTMENTS_SERVICE' : 'REGULAR');
-                if ($isService && !empty($fulfillment['service_duration_minutes'])) {
-                    $variationData->setServiceDuration((int)$fulfillment['service_duration_minutes'] * 60);
-                }
-                if (array_key_exists('available_for_booking', $fulfillment)) {
-                    $variationData->setAvailableForBooking((bool)$fulfillment['available_for_booking']);
-                }
-                if (array_key_exists('sellable', $fulfillment)) {
-                    $variationData->setSellable((bool)$fulfillment['sellable']);
-                }
-                if (array_key_exists('stockable', $fulfillment)) {
-                    $variationData->setStockable((bool)$fulfillment['stockable']);
-                }
+            if (array_key_exists('stockable', $fulfillment)) {
+                $variationData->setStockable((bool)$fulfillment['stockable']);
             }
-
-            $item->setVariations([$variationObject]);
         }
+
+        $item->setVariations([$variationObject]);
 
         $modifierLists = isset($attributes['modifier_lists']) && is_array($attributes['modifier_lists']) ? $attributes['modifier_lists'] : [];
         if (count($modifierLists) > 0) {
@@ -675,7 +690,9 @@ class CatalogExporter implements CatalogExporterInterface
 
         if ($taxName !== '') {
             $taxId = $this->resolveTax($taxName, $taxRate);
-            $item->setTaxIds([$taxId]);
+            if ($taxId !== null && $taxId !== '') {
+                $item->setTaxIds([$taxId]);
+            }
         }
 
         $body = new CatalogObject('ITEM', $existingItemId ?? ('#' . $sku));

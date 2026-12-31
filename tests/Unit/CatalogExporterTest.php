@@ -571,7 +571,11 @@ class CatalogExporterTest extends TestCase
         $itemData = $itemRequest->getObject()->getItemData();
         $this->assertNotNull($itemData);
         $variations = $itemData->getVariations();
-        $this->assertNull($variations);
+        $this->assertNotNull($variations);
+        $this->assertCount(1, $variations);
+        $variationData = $variations[0]->getItemVariationData();
+        $this->assertSame('TEST-SKU', $variationData->getSku());
+        $this->assertSame(1000, $variationData->getPriceMoney()->getAmount());
     }
 
     public function testUpsertProductVariationsWhenProductAttributesActive(): void
@@ -591,5 +595,18 @@ class CatalogExporterTest extends TestCase
         $variations = $itemData->getVariations();
         $this->assertNotNull($variations);
         $this->assertCount(1, $variations);
+    }
+
+    public function testBatchDeleteCatalogObjects(): void
+    {
+        $mockResponse = $this->createMock(\Square\Http\ApiResponse::class);
+        $mockResponse->method('isSuccess')->willReturn(true);
+
+        $this->mockCatalogApi->expects($this->once())
+            ->method('batchDeleteCatalogObjects')
+            ->willReturn($mockResponse);
+
+        $this->exporter->batchDeleteCatalogObjects(['VAR-1', 'VAR-2']);
+        $this->assertTrue(true);
     }
 }
