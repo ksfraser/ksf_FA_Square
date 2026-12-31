@@ -323,7 +323,7 @@ class SquareNoteServiceTest extends TestCase
             ['loginname' => 'testuser'],
         );
 
-        $this->assertSame(['ok' => false, 'error' => 'unknown'], $result);
+        $this->assertSame(['ok' => false, 'error' => 'hook_returned_boolean'], $result);
     }
 
     /** @test */

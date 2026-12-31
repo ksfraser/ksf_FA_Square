@@ -295,9 +295,11 @@ class ImportService
 
         if (empty($locations)) {
             $this->logMessage('ERROR', 'No Square locations configured for import');
+            $message = _("No Square locations found. Check API connection and location configuration.");
+            $results['errors'][] = $message;
             $results['error_details'][] = [
                 'reason' => 'no_locations',
-                'message' => _("No Square locations found. Check API connection and location configuration."),
+                'message' => $message,
             ];
             return $results;
         }
@@ -321,11 +323,13 @@ class ImportService
             ]);
 
             if ($paymentCount === 0) {
+                $message = _("Location '") . $locName . _("': No payments found for selected date range.");
+                $results['errors'][] = $message;
                 $results['error_details'][] = [
                     'location_id' => $locId,
                     'location_name' => $locName,
                     'reason' => 'no_payments',
-                    'message' => _("Location '") . $locName . _("': No payments found for selected date range."),
+                    'message' => $message,
                 ];
             }
 
@@ -388,11 +392,13 @@ class ImportService
                             'order_id' => $orderId,
                             'reason' => 'order_not_found',
                         ]);
+                        $message = _("Cannot retrieve order: ") . $orderId . _(" for payment: ") . $paymentId;
+                        $results['errors'][] = $message;
                         $results['error_details'][] = [
                             'payment_id' => $paymentId,
                             'order_id' => $orderId,
                             'reason' => 'order_not_found',
-                            'message' => _("Cannot retrieve order: ") . $orderId . _(" for payment: ") . $paymentId,
+                            'message' => $message,
                         ];
                         $results['skipped']++;
                         continue;
@@ -430,10 +436,12 @@ class ImportService
                         'payment_id' => $paymentId,
                         'error' => $e->getMessage(),
                     ]);
+                    $message = _("Error staging ") . $paymentId . ": " . $e->getMessage();
+                    $results['errors'][] = $message;
                     $results['error_details'][] = [
                         'payment_id' => $paymentId,
                         'reason' => 'exception',
-                        'message' => _("Error staging ") . $paymentId . ": " . $e->getMessage(),
+                        'message' => $message,
                         'exception' => get_class($e),
                     ];
                 }
