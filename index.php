@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+use ksfraser\FrontAccounting\Square\Config\Settings;
+use ksfraser\FrontAccounting\Square\Infrastructure\SquareClientFactory;
+use ksfraser\FrontAccounting\Square\Services\ImportService;
+
 /**
  * KSF FrontAccounting - Square Import Staging Module
  * Single entry point for all module UI requests.
@@ -17,8 +21,6 @@ declare(strict_types=1);
  * @BABOK Related: FR-COM-MATCH-017
  */
 
-declare(strict_types=1);
-
 // ---------------------------------------------------------------------------
 // Bootstrap FrontAccounting
 // ---------------------------------------------------------------------------
@@ -30,8 +32,8 @@ add_access_extensions();
 // Include module autoloader if available
 $moduleDir = __DIR__;
 $autoloadPath = $moduleDir . '/../vendor/autoload.php';
-if (file_exists($autoload_path)) {
-    require_once $autoload_path;
+if (file_exists($autoloadPath)) {
+    require_once $autoloadPath;
 }
 
 // ksf_FA_Common logging helper (ksf_log) may not be loaded yet
@@ -87,7 +89,6 @@ try {
 }
 
 try {
-    use ksfraser\FrontAccounting\Square\Config\Settings;
     $settings = new Settings($tablePrefix);
 } catch (Throwable $e) {
     sqLog('error', 'Failed to load Square settings', ['error' => $e->getMessage()]);
@@ -105,7 +106,6 @@ if ($settings !== null) {
 }
 
 try {
-    use ksfraser\FrontAccounting\Square\Infrastructure\SquareClientFactory;
     $client = SquareClientFactory::create($settings);
     sqLog('info', 'SquareClientFactory created successfully');
 } catch (Throwable $e) {
@@ -114,7 +114,6 @@ try {
 }
 
 try {
-    use ksfraser\FrontAccounting\Square\Services\ImportService;
     $importService = new ImportService($tablePrefix, $settings, $client);
     $importService->ensureStagingTablesExist();
     $gateway = $importService->getGateway();
