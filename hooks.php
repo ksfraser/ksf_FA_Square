@@ -563,6 +563,42 @@ class hooks_ksf_FA_Square extends hooks {
     }
 
     // =========================================================================
+    // PRODUCT SAVE CONSUMER + CRON SYNC HOOKS
+    // =========================================================================
+
+    function fa_product_attributes_after_save(&$payload, $opts = null) {
+        try {
+            $consumer = new \ksfraser\FrontAccounting\Square\Cron\CatalogSyncConsumer();
+            $result = $consumer->handleAfterSave(is_array($payload) ? $payload : []);
+            $this->sqLog('info', 'PA after_save queued Square sync', $result);
+        } catch (\Throwable $e) {
+            $this->sqLog('error', 'PA after_save Square queue failed', ['error' => $e->getMessage()]);
+        }
+        return null;
+    }
+
+    function product_attributes_after_save(&$payload, $opts = null) {
+        return $this->fa_product_attributes_after_save($payload, $opts);
+    }
+
+    function ksf_square_cron_sync_item(&$payload, $opts = null) {
+        try {
+            $consumer = new \ksfraser\FrontAccounting\Square\Cron\CatalogSyncConsumer();
+            $result = $consumer->handleCronSync(is_array($payload) ? $payload : []);
+            if (isset($result['error'])) {
+                $payload['error'] = $result['error'];
+            } elseif (isset($result['message'])) {
+                $payload['message'] = $result['message'];
+            }
+            $this->sqLog('info', 'Cron Square item sync completed', $result);
+        } catch (\Throwable $e) {
+            $payload['error'] = $e->getMessage();
+            $this->sqLog('error', 'Cron Square item sync failed', ['error' => $e->getMessage()]);
+        }
+        return null;
+    }
+
+    // =========================================================================
     // PAGE HOOKS
     // =========================================================================
 
