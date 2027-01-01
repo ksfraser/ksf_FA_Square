@@ -9,7 +9,7 @@ module.exports = defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:8080',
+    baseURL: process.env.FA_BASE_URL || 'http://localhost:8080',
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
     launchOptions: {

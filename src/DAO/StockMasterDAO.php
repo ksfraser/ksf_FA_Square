@@ -54,16 +54,18 @@ class StockMasterDAO
     ) {
         $needsTokenJoin = $onlyNew || $onlyChanged;
         $tokenAlias = $needsTokenJoin ? 'st' : null;
+        $colCheck = \db_query("SHOW COLUMNS FROM {$this->tablePrefix}stock_master LIKE 'last_updated'");
+        $hasLastUpdated = $colCheck !== false && \db_num_rows($colCheck) > 0;
 
         $sql = "SELECT item.stock_id, item.description, item.units, item.inactive, item.category_id, "
             . "cat.description AS cat_description, tt.name AS tax_name, tt.exempt"
-            . ($needsTokenJoin ? ", st.id AS token_id, st.fa_last_updated AS token_last_exported, item.last_updated AS item_last_updated" : "")
+            . ($needsTokenJoin ? ", st.id AS token_id, st.fa_last_updated AS token_last_exported" . ($hasLastUpdated ? ", item.last_updated AS item_last_updated" : "") : "")
             . " FROM {$this->tablePrefix}stock_master item "
             . "LEFT JOIN {$this->tablePrefix}stock_category cat ON item.category_id = cat.category_id "
             . "LEFT JOIN {$this->tablePrefix}item_tax_types tt ON item.tax_type_id = tt.id";
 
         if ($needsTokenJoin) {
-            $sql .= " LEFT JOIN {$this->tablePrefix}0_square_tokens st ON item.stock_id = st.stock_id AND st.environment = " . \db_escape($environment);
+            $sql .= " LEFT JOIN {$this->tablePrefix}0_square_tokens st ON item.stock_id = st.stock_id COLLATE utf8mb4_unicode_ci AND st.environment = " . \db_escape($environment);
         }
 
         $sql .= " WHERE 1=1";
@@ -85,7 +87,9 @@ class StockMasterDAO
         }
 
         if ($onlyChanged) {
-            $sql .= " AND (st.id IS NULL OR item.last_updated > st.fa_last_updated OR st.fa_last_updated IS NULL)";
+            $sql .= $hasLastUpdated
+                ? " AND (st.id IS NULL OR item.last_updated > st.fa_last_updated OR st.fa_last_updated IS NULL)"
+                : " AND (st.id IS NULL OR st.fa_last_updated IS NULL)";
         }
         
         // Special prefix handling from ksf_generate_catalogue
@@ -109,12 +113,8 @@ class StockMasterDAO
             }
             
             $orderBy = " ORDER BY item.category_id, item.stock_id";
-            if (!empty($_POST['sort_recent'])) {
-                // Check if the last modified column exists in stock_master
-                $checkResult = \db_query("SHOW COLUMNS FROM {$this->tablePrefix}stock_master LIKE 'last_updated'");
-                if ($checkResult !== false && \db_num_rows($checkResult) > 0) {
-                    $orderBy = " ORDER BY item.last_updated DESC, item.category_id, item.stock_id";
-                }
+            if (!empty($_POST['sort_recent']) && $hasLastUpdated) {
+                $orderBy = " ORDER BY item.last_updated DESC, item.category_id, item.stock_id";
             }
             
             $sql .= $orderBy;
@@ -124,7 +124,7 @@ class StockMasterDAO
 
         $result = \db_query($sql);
         if ($result === false) {
-            throw new Exception(_("Failed to query stock items"));
+            throw new Exception(_("Failed to query stock items: ") . \db_error_msg($GLOBALS['db'] ?? null));
         }
         
         return $result;

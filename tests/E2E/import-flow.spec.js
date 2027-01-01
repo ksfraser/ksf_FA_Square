@@ -1,13 +1,15 @@
 const { test, expect } = require('@playwright/test');
 const { faLogin, navigateToImportPage } = require('./fa-login.helper');
 
+const baseURL = process.env.FA_BASE_URL || 'http://localhost:8080';
+
 test.describe('Square Import Flow', () => {
   test.beforeEach(async ({ page }) => {
-    await faLogin(page, 'http://localhost:8080');
+    await faLogin(page, baseURL);
   });
 
   test('import page loads with form elements', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const title = await page.textContent('body');
     expect(title).toContain('Import Square Orders');
     await expect(page.locator('select[name="import_mode"]')).toBeVisible();
@@ -16,7 +18,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('import page shows environment badge', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const badge = page.locator('.square-env-badge');
     await expect(badge).toBeVisible();
     const badgeText = await badge.textContent();
@@ -24,7 +26,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('stage only mode selects correctly', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const modeSelect = page.locator('select[name="import_mode"]');
     await modeSelect.selectOption('stage');
     const value = await modeSelect.inputValue();
@@ -32,7 +34,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('run stage only import does not crash', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     await page.locator('select[name="import_mode"]').selectOption('stage');
     await page.fill('input[name="from_date"]', '2026-08-01');
     await page.fill('input[name="to_date"]', '2026-08-21');
@@ -50,7 +52,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('staging status cards display when present', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const statusSection = page.locator('.square-status-card');
     const count = await statusSection.count();
     if (count > 0) {
@@ -59,7 +61,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('staged transactions table shows when data exists', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const stagedSection = page.locator('text=Staged Transactions');
     const count = await stagedSection.count();
     if (count > 0) {
@@ -69,7 +71,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('process selected button is present when staged data exists', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const processBtn = page.locator('input[name="process_staged_submit"]');
     const count = await processBtn.count();
     if (count > 0) {
@@ -78,7 +80,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('customer dropdown is populated', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const customerSelect = page.locator('select[name="destCust"]');
     await expect(customerSelect).toBeVisible();
     const options = await customerSelect.locator('option').count();
@@ -86,7 +88,7 @@ test.describe('Square Import Flow', () => {
   });
 
   test('location filter shows when locations exist', async ({ page }) => {
-    await navigateToImportPage(page, 'http://localhost:8080');
+    await navigateToImportPage(page, baseURL);
     const locationFilter = page.locator('select[name="location_id"]');
     const count = await locationFilter.count();
     if (count > 0) {

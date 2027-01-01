@@ -47,7 +47,7 @@ class SquareTokenDAO
         if (\db_num_rows($checkTable) == 0) {
             $sql = "CREATE TABLE {$tableName} (
                 id INT AUTO_INCREMENT PRIMARY KEY,
-                stock_id VARCHAR(20) NOT NULL,
+                stock_id VARCHAR(20) NOT NULL COLLATE utf8mb4_unicode_ci,
                 sku VARCHAR(255) NOT NULL,
                 square_catalog_object_id VARCHAR(255) NOT NULL,
                 square_variation_id VARCHAR(255) NULL,

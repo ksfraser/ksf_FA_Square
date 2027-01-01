@@ -1,4 +1,6 @@
-async function faLogin(page, baseURL) {
+const defaultBaseURL = process.env.FA_BASE_URL || 'http://localhost:8080';
+
+async function faLogin(page, baseURL = defaultBaseURL) {
   await page.goto(baseURL + '/');
   await page.waitForSelector('input[name="user_name_entry_field"]', { timeout: 10000 });
   await page.fill('input[name="user_name_entry_field"]', 'opencode');
@@ -11,7 +13,7 @@ async function faLogin(page, baseURL) {
   await page.waitForSelector('a:has-text("Logout")', { timeout: 15000 });
 }
 
-async function navigateToImportPage(page, baseURL) {
+async function navigateToImportPage(page, baseURL = defaultBaseURL) {
   await page.goto(baseURL + '/modules/ksf_FA_Square/pages/import.php');
   await page.waitForLoadState('networkidle');
 }
